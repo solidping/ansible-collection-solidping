@@ -23,12 +23,12 @@ solidping_bin_path: /usr/local/bin/solidping
 solidping_data_dir: /var/lib/solidping
 solidping_service_enabled: true
 solidping_service_state: started
-solidping_download_base_url: https://github.com/fclairamb/solidping/releases
+solidping_download_base_url: https://github.com/solidping/solidping/releases
 solidping_download_dir: /var/cache/solidping
 
 # Container install.
 solidping_container_name: solidping
-solidping_container_image: ghcr.io/fclairamb/solidping
+solidping_container_image: ghcr.io/solidping/solidping
 solidping_container_volume: solidping-data
 solidping_container_ports:
   - "4000:4000"

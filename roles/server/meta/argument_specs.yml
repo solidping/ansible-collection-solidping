@@ -48,7 +48,7 @@ argument_specs:
         description: State of the service.
       solidping_download_base_url:
         type: str
-        default: https://github.com/fclairamb/solidping/releases
+        default: https://github.com/solidping/solidping/releases
         description: Base of the release downloads (a mirror of the GitHub releases).
       solidping_download_dir:
         type: path
@@ -60,7 +60,7 @@ argument_specs:
         description: Name of the container.
       solidping_container_image:
         type: str
-        default: ghcr.io/fclairamb/solidping
+        default: ghcr.io/solidping/solidping
         description: Image, without the tag.
       solidping_container_volume:
         type: str

@@ -4,7 +4,7 @@
 # runners and NATed fleets exhaust (403 "rate limit exceeded" in CI on 2026-11-24).
 - name: Find the latest release
   ansible.builtin.uri:
-    url: https://github.com/fclairamb/solidping/releases/latest
+    url: https://github.com/solidping/solidping/releases/latest
     method: HEAD
     follow_redirects: none
     status_code: [301, 302]

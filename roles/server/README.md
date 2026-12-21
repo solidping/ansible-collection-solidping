@@ -7,7 +7,7 @@ Installs a [SolidPing](https://www.solidping.io) server.
   `/usr/local/bin`, runs `solidping service install`, writes `config.env` (`0600`, owned by the
   `solidping` user) from `solidping_env` and keeps the systemd service enabled and running.
   Needs a host booted with systemd.
-- `solidping_install_method: container`: runs `ghcr.io/fclairamb/solidping` with the same
+- `solidping_install_method: container`: runs `ghcr.io/solidping/solidping` with the same
   environment. Needs the `community.docker` collection and Docker on the host.
 
 A change of version, of `solidping_env` or of `solidping_config` restarts the service.

@@ -31,7 +31,7 @@ parameters and private regions.
 | `org_default_regions` | Regions a check created without regions runs from |
 | `private_region` / `private_region_info` | Private agent regions |
 
-The modules mirror the resources of the [Terraform provider](https://github.com/fclairamb/terraform-provider-solidping).
+The modules mirror the resources of the [Terraform provider](https://github.com/solidping/terraform-provider-solidping).
 
 ## Install
 
@@ -173,7 +173,7 @@ make molecule             # the server role in a systemd container
 ```
 
 CI runs sanity on every supported ansible-core, the units, the integration targets against
-`ghcr.io/fclairamb/solidping:latest`, and molecule on Debian 12, Ubuntu 24.04 and Rocky Linux 9.
+`ghcr.io/solidping/solidping:latest`, and molecule on Debian 12, Ubuntu 24.04 and Rocky Linux 9.
 
 ## Releasing
 

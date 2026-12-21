@@ -30,7 +30,7 @@
     {
       "description": "A SolidPing release (Makefile SOLIDPING_VERSION): api-spec.yml commits the new api/openapi.yaml to the PR, then the API coverage job fails while an operation or a request field of the new API is not classified in api/coverage.yaml. Labels: `automerge` (green means nothing new is left undecided), `autopilot` (the autopilot tick classifies the new operations, and implements them, when CI fails). Must stay AFTER the automerge rules: the last matching rule wins.",
       "matchDepNames": [
-        "fclairamb/solidping"
+        "solidping/solidping"
       ],
       "addLabels": [
         "solidping-bump",

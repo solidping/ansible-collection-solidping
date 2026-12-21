@@ -4,7 +4,7 @@ Agent instructions for every coding agent. `CLAUDE.md` is a one-line `@AGENTS.md
 
 Ansible collection `fclairamb.solidping` for SolidPing (`../solidping`): a `server` role and modules
 over the v1 REST API. It mirrors the Terraform provider (`../terraform-provider-solidping`), whose
-resources are the reference for what each module manages. Origin: issue fclairamb/solidping#1018.
+resources are the reference for what each module manages. Origin: issue solidping/solidping#1018.
 
 ## Layout
 - `plugins/module_utils/solidping.py`: the HTTP client (`SolidPingAPI`), the shared connection
@@ -21,7 +21,7 @@ resources are the reference for what each module manages. Origin: issue fclairam
 |---|---|
 | `make venv` | Create `.venv` with ansible-core, pytest and molecule (uv) |
 | `make sanity` / `make units` | `ansible-test sanity` / `units` |
-| `make test-server` then `make integration` | Integration targets against `ghcr.io/fclairamb/solidping` in test mode (`TARGETS=check` for one) |
+| `make test-server` then `make integration` | Integration targets against `ghcr.io/solidping/solidping` in test mode (`TARGETS=check` for one) |
 | `make molecule` | The server role in a systemd container (needs Docker) |
 | `make api` / `make coverage` | Download the spec of `SOLIDPING_VERSION` / check the API coverage and list its known gaps |
 | `make build` | Build the Galaxy archive |

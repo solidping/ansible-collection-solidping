@@ -58,7 +58,7 @@ jobs:
           - { ansible: "2.22", python: "3.13", solidping: latest }
     services:
       solidping:
-        image: ghcr.io/fclairamb/solidping:${{ matrix.solidping }}
+        image: ghcr.io/solidping/solidping:${{ matrix.solidping }}
         env:
           SP_RUNMODE: test
         ports:

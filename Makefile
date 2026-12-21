@@ -1,8 +1,8 @@
 # The SolidPing release whose API the collection is checked against (api/openapi.yaml, see
 # api/coverage.yaml). Bumped by Renovate.
-# renovate: datasource=github-releases depName=fclairamb/solidping
+# renovate: datasource=github-releases depName=solidping/solidping
 SOLIDPING_VERSION = v0.69.2
-SPEC_URL = https://raw.githubusercontent.com/fclairamb/solidping/$(SOLIDPING_VERSION)/server/internal/app/openapi/openapi.yaml
+SPEC_URL = https://raw.githubusercontent.com/solidping/solidping/$(SOLIDPING_VERSION)/server/internal/app/openapi/openapi.yaml
 
 # ansible-test needs the collection under ansible_collections/<namespace>/<name>:
 # every target syncs the checkout to such a tree (outside this git tree) and runs there.
@@ -38,7 +38,7 @@ integration: stage
 	cd $(STAGE) && ansible-test integration --local --python $(PYTHON) $(TARGETS)
 
 test-server:
-	docker run -d --rm --name solidping-ansible-test -e SP_RUNMODE=test -p 4000:4000 ghcr.io/fclairamb/solidping:latest
+	docker run -d --rm --name solidping-ansible-test -e SP_RUNMODE=test -p 4000:4000 ghcr.io/solidping/solidping:latest
 
 molecule: stage
 	$(abspath $(VENV))/bin/ansible-galaxy collection install -r roles/server/molecule/default/requirements.yml

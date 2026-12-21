@@ -16,10 +16,10 @@ tags:
   - solidping
   - infrastructure
 dependencies: {}
-repository: https://github.com/fclairamb/ansible-collection-solidping
-documentation: https://github.com/fclairamb/ansible-collection-solidping#readme
+repository: https://github.com/solidping/ansible-collection-solidping
+documentation: https://github.com/solidping/ansible-collection-solidping#readme
 homepage: https://www.solidping.io
-issues: https://github.com/fclairamb/ansible-collection-solidping/issues
+issues: https://github.com/solidping/ansible-collection-solidping/issues
 build_ignore:
   - .venv
   - .github
