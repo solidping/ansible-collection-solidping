@@ -28,6 +28,8 @@ covered:
   org_default_regions: [getOrgDefaultRegions, setOrgDefaultRegions]
   org_parameter: [listOrgParameters, getOrgParameter, setOrgParameter, deleteOrgParameter]
   org_settings: [getOrgSettings, updateOrgSettings]
+  private_region: [listPrivateRegions, createPrivateRegion, updatePrivateRegion, deletePrivateRegion]
+  private_region_info: [listPrivateRegions]
   report_schedule: [createReportSchedule, getReportSchedule, updateReportSchedule, deleteReportSchedule]
   severity: [createSeverity, getSeverity, updateSeverity, deleteSeverity]
   severity_info: [getSeverity]
@@ -41,22 +43,30 @@ covered:
   team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink, removeTeamLink]
   team_info: [getTeam]
 gaps:
-- note: Organization profile (name) and logo.
+- note: Organization profile (name) and logo (#34).
   operations: [updateOrgProfile, uploadOrgLogo, deleteOrgLogo]
-- note: 'Organization members and invitations: solidping_member, solidping_invitation.'
+- note: 'Organization members and invitations: member, invitation (#35).'
   operations: [listMembers, addMember, getMember, updateMember, removeMember, listInvitations, createInvitation,
     deleteInvitation]
-- note: 'API tokens of the organization: a solidping_api_token resource.'
+- note: 'API tokens of the organization: an api_token module (#36).'
   operations: [listOrgTokens, createToken, revokeToken]
-- note: Link between SolidPing users and their identity in an integration (Slack user id, ...).
+- note: Link between SolidPing users and their identity in an integration (Slack user id, ...) (#37).
   operations: [listIntegrationIdentities, setIntegrationIdentity, deleteIntegrationIdentity]
-- note: Status page subscribers, webhook endpoints included.
+- note: Status page subscribers, webhook endpoints included (#38).
   operations: [listStatusPageSubscribers, subscribeToStatusPage, createStatusPageEndpointSubscriber, removeStatusPageSubscriber]
-- note: Status page kiosk token.
+- note: Status page kiosk token (#39).
   operations: [generateStatusPageKioskToken, revokeStatusPageKioskToken]
-- note: 'Server-wide settings of a self-hosted instance (super admin): system parameters and regions.'
+- note: 'Server-wide settings of a self-hosted instance (super admin): system parameters and regions (#40).'
   operations: [listSystemParameters, getSystemParameter, setSystemParameter, deleteSystemParameter, getSystemRegions,
     setSystemRegions]
+- note: 'Check templates: save a check as a template, create or link checks from it, propagate it and set its visibility (#41).'
+  operations: [listSharedTemplates, getSharedTemplate, resolveTemplate, createCheckFromTemplate, saveCheckAsTemplate,
+    downloadTemplateDocument, listTemplateLinkedChecks, propagateTemplate, setTemplateVisibility, detachTemplateLink]
+- note: 'Knowledge entries (context, notes, runbooks): a knowledge module (#42).'
+  operations: [listKnowledge, createKnowledge, getKnowledge, updateKnowledge, deleteKnowledge]
+- note: 'AI agent (A2A) integration tokens: an agent_token module (#43).'
+  operations: [listAgentTokens, createAgentToken, revokeAgentToken, listAgentTokensViaChannel, createAgentTokenViaChannel,
+    revokeAgentTokenViaChannel]
 skipped:
 - reason: Read-only listings with no data source yet (the resources look items up by uid or slug).
   operations: [getOrgDependencyGraph, listCheckGroupTeams, listCheckGroups, listChecks, listEscalationPolicies,
@@ -76,6 +86,13 @@ skipped:
   operations: [addMemberContact, completeAccessReview, getAccessReview, getSloBurndown, getSloHistory,
     getSloStatus, listMemberCoverage, orgEventFeed, previewOncallSchedule, resolveA2AAgentCard, rotateChannelSecret,
     sendMemberPagingNudge, syncIntegrationIdentities, testChannel, testReportSchedule, verifyStatusPageCustomDomain]
+- reason: Audit stream delivery actions (retry, skip the backlog, send a test event), not configuration.
+  operations: [retryAuditStream, skipAuditStream, testAuditStream, retryAuditStreamViaIntegrations,
+    skipAuditStreamViaIntegrations, testAuditStreamViaIntegrations]
+- reason: 'Knowledge views and actions: the effective context an agent reads, versions, revert, validation and
+    trigger previews.'
+  operations: [getCheckContext, getIncidentContext, knowledgeTriggerMatches, listKnowledgeVersions, revertKnowledge,
+    validateKnowledge]
 - reason: Public status page endpoints, read by visitors.
   operations: [customDomainAllowed, getEmbedWidgetV1, getStatusPageBadge, statusPageFeed, statusPageManifest,
     unlockDefaultStatusPage, unlockStatusPage, viewDefaultStatusPage, viewPublicStatusPageIncidents, viewStatusPage,
@@ -87,25 +104,26 @@ skipped:
   operations: [createOrg, deleteOrg]
 - reason: Operations and diagnostics of a self-hosted server (super admin), not configuration.
   operations: [getActivationFunnel, getAdminUser, getDiscordSetup, getEmailInboxConfig, getEmailInboxStatus,
-    getPublicConfig, getRegionHealth, getSchedulingLaneLoad, getSystemCheckJob, getSystemJob, getSystemJobChain,
-    getSystemJobStats, getUsage, impersonateUser, listAdminUsers, listSystemCheckJobs, listSystemJobs,
-    migrateRegion, sendTestEmail, syncEmailInbox, testEmailInbox, updateAdminUser]
+    getEncryptionStatus, getPublicConfig, getRegionHealth, getSchedulingLaneLoad, getSystemCheckJob, getSystemJob,
+    getSystemJobChain, getSystemJobStats, getUsage, impersonateUser, listAdminUsers, listSigningKeys,
+    listSystemAuditStreams, listSystemCheckJobs, listSystemJobs, listSystemWorkers, migrateRegion, retrySystemAuditStream,
+    revokeSigningKey, rotateSigningKey, sendTestEmail, syncEmailInbox, testEmailInbox, updateAdminUser]
 - reason: Agent binaries, downloaded by the agent itself.
   operations: [downloadAgentRelease]
 - reason: 'Sign-in, sessions and the account of a person: not configuration.'
-  operations: [acceptInvite, beginPasskeyRegistration, changePassword, confirm2FA, confirmRegistration,
-    deleteMe, exchangeHandoffCode, exportMe, getCurrentUser, getDeviceConsent, getInvite, listAllTokens,
-    listAuthProviders, login, logout, pollDeviceToken, refreshToken, register, requestPasswordReset, resetPassword,
-    respondToDeviceConsent, setup2FA, startDeviceAuthorization, switchOrg, telegramCallback, telegramLogin,
-    updateMe]
+  operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword, confirm2FA,
+    confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn, getCurrentUser,
+    getDeviceConsent, getInvite, listAllTokens, listAuthProviders, login, logout, pollDeviceToken, refreshToken,
+    register, requestPasswordReset, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
+    switchOrg, telegramCallback, telegramLogin, updateMe]
 - reason: Public read-only views and runtime data, not configuration.
   operations: [getBadge]
 - reason: Read-only catalog of check types and their config schemas.
   operations: [getCheckConfigSchema, getOrgCheckConfigSchema, listCheckConfigSchemas, listCheckTypeSamples,
     listCheckTypes, listVendorStatusCatalog]
-- reason: Discovery scans are one-off actions; the checks they find are managed with solidping_check.
-  operations: [cancelDiscoveryScan, dismissDiscoveredCheck, dismissDiscoveredGroup, getDiscoveryScan,
-    listDiscoveredChecks, listDiscoveryScans, listDiscoveryTypes, promoteDiscoveredChecks, startDiscoveryScan]
+- reason: Discovery is configured inside a check's `config`; its sources, rows and listings are runtime state.
+  operations: [dismissDiscoveredCheck, dismissDiscoveredGroup, listDiscoveredChecks, listDiscoverySources,
+    promoteDiscoveredChecks, restoreDiscoveredCheck, runCheckDiscovery]
 - reason: Runtime state of email delivery.
   operations: [deleteEmailSuppression, listEmailSuppressions]
 - reason: Plan limits, owned by the billing service or a super admin.
@@ -113,6 +131,9 @@ skipped:
     releaseAdminEntitlements, setAdminEntitlements, setEntitlements]
 - reason: Runtime data (events, exports, evidence packs).
   operations: [exportEvents, getEvidencePack, listCheckEvents, listEvents, listIncidentEvents]
+- reason: Evidence API, read-only reports of a delivery period (its tokens are scoped API tokens).
+  operations: [getEvidenceAvailability, getEvidenceChanges, getEvidenceIncidents, getEvidenceIndex,
+    getEvidenceInventory, listEvidenceTokens]
 - reason: 'Files produced by checks (screenshots, reports): runtime data.'
   operations: [deleteFile, downloadFile, getFile, listFiles]
 - reason: Incidents are runtime state, driven by checks and people.
@@ -137,12 +158,18 @@ skipped:
     verifyMyNotificationContact]
 - reason: 'Key rotation of a running agent: an action, not configuration.'
   operations: [rotateAgentSealingKey]
+- reason: Agents register themselves with an enrollment token; listing, renaming and revoking them acts on runtime state.
+  operations: [listAgents, revokeAgent, updateAgent]
 - reason: 'Check results and availability: runtime data.'
   operations: [getCheckAvailability, getCheckAvailabilityBuckets, getOrgAvailabilityBuckets, getOrgResult,
     listOrgResults]
 - reason: Support inbox of the hosted service.
   operations: [createSupportMessage, getSupportThread, listSupportMessages, listSupportThreads, resendSupportMessage,
     updateSupportThread]
+- reason: Read-only reports of the organization (monitoring coverage, getting-started progress).
+  operations: [getMonitoringCoverage, getOnboardingProgress]
+- reason: 'Authoring helper: proposes values for a config, nothing is stored.'
+  operations: [suggestJSAllowedHosts]
 - reason: Public free tools.
   operations: [runTool]
 fields:
@@ -153,6 +180,9 @@ fields:
       parentCheckUid: parent
     skip:
       resolveOpenIncidents: One-shot option of an update that disables a check, not state.
+      sample: One-shot option of an update that turns a first-boot sample check into an ordinary one, not state.
+    gaps:
+      inverted: Inverted result of a check, up reports as down (`inverted`).
   check_group:
     rename:
       parentUid: parent
@@ -163,6 +193,12 @@ fields:
       statusPageUids: status_pages
     skip:
       slug: Manifest key written by `sp apply` at creation; it cannot be updated.
+  notification_channel:
+    gaps:
+      auditStream: 'Audit stream settings of the channel (`audit_stream`, #45).'
+  org_settings:
+    gaps:
+      auditRetentionDays: 'Audit log retention raised by the organization (`audit_retention_days`, #46).'
   status_page:
     skip:
       checkUids: Seeds the default section at creation; sections are managed with status_page_section.
