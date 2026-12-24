@@ -83,7 +83,7 @@ skipped:
     listCheckScreenshots, listCheckVersions, listVendorStatusComponents, rejectCheckVersion, resetCheckHistory,
     restoreCheckVersion, rotateHeartbeatToken, runCheckNow, validateCheck]
 - reason: One-off actions and runtime views of other objects.
-  operations: [addMemberContact, completeAccessReview, getAccessReview, getSloBurndown, getSloHistory,
+  operations: [addMemberContact, completeAccessReview, findTelegramChats, getAccessReview, getSloBurndown, getSloHistory,
     getSloStatus, listMemberCoverage, orgEventFeed, previewOncallSchedule, resolveA2AAgentCard, rotateChannelSecret,
     sendMemberPagingNudge, syncIntegrationIdentities, testChannel, testReportSchedule, verifyStatusPageCustomDomain]
 - reason: Audit stream delivery actions (retry, skip the backlog, send a test event), not configuration.
@@ -162,7 +162,7 @@ skipped:
   operations: [listAgents, revokeAgent, updateAgent]
 - reason: 'Check results and availability: runtime data.'
   operations: [getCheckAvailability, getCheckAvailabilityBuckets, getOrgAvailabilityBuckets, getOrgResult,
-    listOrgResults]
+    listOrgResults, listRecentFailures]
 - reason: Support inbox of the hosted service.
   operations: [createSupportMessage, getSupportThread, listSupportMessages, listSupportThreads, resendSupportMessage,
     updateSupportThread]
