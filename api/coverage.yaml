@@ -276,6 +276,7 @@ fields:
   org_profile:
     skip:
       slug: Renaming the slug moves every URL of the organization and a PAT cannot carry it out on 0.73; rename it from the dashboard.
+      auditStream: 'Audit stream settings of the channel (`audit_stream`, #45).'
   status_page:
     skip:
       checkUids: Seeds the default section at creation; sections are managed with status_page_section.

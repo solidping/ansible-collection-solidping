@@ -52,6 +52,78 @@
       ansible.builtin.assert:
         that: [r is not changed]
 
+    - name: Capture the audit retention before the test
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/settings"
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: settings_before
+    - name: Remember the original audit retention
+      ansible.builtin.set_fact:
+        original_retention: "{{ settings_before.json.auditRetentionDays }}"
+        original_retention_source: "{{ settings_before.json.auditRetentionSource }}"
+    - name: Assert the server audit retention window
+      ansible.builtin.assert:
+        that:
+          - settings_before.json.auditRetentionDefaultDays == 365
+          - settings_before.json.auditRetentionMaxDays == 1095
+    - name: Raise the audit retention (check mode)
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 400
+      check_mode: true
+      register: r
+    - name: Assert a change is predicted
+      ansible.builtin.assert:
+        that: [r is changed]
+    - name: Raise the audit retention to 400 days
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 400
+      register: r
+    - name: Assert it is raised
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.settings.auditRetentionDays == 400
+          - r.settings.auditRetentionSource == 'organization'
+    - name: Raise it again
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 400
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+    - name: Update it to 500 days
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 500
+      register: r
+    - name: Assert it is updated
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.settings.auditRetentionDays == 500
+    - name: Try an audit retention below the server window
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 100
+      register: r
+      failed_when: not (r.failed and 'audit_retention_days' in r.msg)
+    - name: Clear the audit retention
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 0
+      register: r
+    - name: Assert the server window applies again
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.settings.auditRetentionDays == r.settings.auditRetentionDefaultDays
+          - r.settings.auditRetentionSource == 'server'
+    - name: Clear it again
+      fclairamb.solidping.org_settings:
+        audit_retention_days: 0
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
     - name: List the regions
       ansible.builtin.uri:
         url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/regions"
@@ -111,6 +183,10 @@
         reminder_interval_seconds: 0
         status_page_allowed_embed_origins: []
       register: r
+    - name: Put the audit retention back
+      fclairamb.solidping.org_settings:
+        audit_retention_days: "{{ 0 if original_retention_source == 'server' else original_retention }}"
+      when: original_retention_source is defined
     - name: Assert the reset is idempotent
       fclairamb.solidping.org_settings:
         registration_email_pattern: ""
