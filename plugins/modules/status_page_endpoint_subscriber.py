@@ -35,6 +35,8 @@ options:
   uid:
     description:
       - UID of an existing subscriber. Takes precedence over the O(channel) + O(endpoint_url) matching.
+      - Pass it to change the O(endpoint_url) of a subscriber. Without it, a URL the page does not
+        have yet is a new subscriber, next to the existing ones.
     type: str
   status_page:
     description:
@@ -171,10 +173,9 @@ def find_subscriber(api, params, page_uid):
     """The current endpoint subscriber, and whether the task identifies it by uid.
 
     Without O(uid), the candidates are the endpoint subscribers of the page with the same
-    channel, scope and incident. The one whose masked endpoint equals the mask of O(endpoint_url) is
-    preferred; a single remaining candidate is adopted as current (the mask is unexported
-    server behaviour: adopting instead of re-creating keeps matching resilient to a mask
-    tweak). Several candidates means the playbook must pass O(uid).
+    channel, scope and incident, and the current one is the candidate whose masked endpoint equals
+    the mask of O(endpoint_url). Another URL is another subscriber, never a candidate to replace or
+    to remove: a page can have several webhooks. Changing a URL in place needs O(uid).
     """
     rows = [row for row in api.list(api.org_path('status-pages', page_uid, 'subscribers'))
             if is_endpoint_row(row)]
@@ -202,15 +203,7 @@ def find_subscriber(api, params, page_uid):
         return None
     mask = desired_mask(params)
     exact = [row for row in candidates if row.get('endpoint') == mask]
-    if exact:
-        return exact[0]
-    if len(candidates) == 1:
-        return candidates[0]
-    if len(candidates) > 1:
-        raise SolidPingError(
-            '{0} endpoint subscribers match channel `{1}`, scope `{2}` and incident `{3}`: '
-            'pass `uid` to pick one'.format(len(candidates), params['channel'], scope, incident))
-    return None
+    return exact[0] if exact else None
 
 
 def matches(params, row):

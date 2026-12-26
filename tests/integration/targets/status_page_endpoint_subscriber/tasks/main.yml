@@ -71,9 +71,48 @@
           - subs.subscribers[0].endpoint == mask_1
           - subs.subscribers[0].url is not defined
 
+    - name: Remove a url the page does not have
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert the other webhook is left alone
+      ansible.builtin.assert:
+        that: [r is not changed]
+    - name: Add a second webhook, without a uid
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+      no_log: true
+      register: second
+    - name: List the webhooks
+      fclairamb.solidping.status_page_endpoint_subscriber_info:
+        status_page: "{{ page }}"
+        channel: webhook
+      register: subs
+    - name: Assert both webhooks are there
+      ansible.builtin.assert:
+        that:
+          - second is changed
+          - subs.subscribers | length == 2
+          - uid in (subs.subscribers | map(attribute='uid') | list)
+    - name: Remove the second webhook by its url
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert it was removed
+      ansible.builtin.assert:
+        that: [r is changed]
+
     - name: Replace with a new url (check mode)
       fclairamb.solidping.status_page_endpoint_subscriber:
         <<: *spec
+        uid: "{{ uid }}"
         endpoint_url: "{{ hook_url_2 }}"
       check_mode: true
       no_log: true
@@ -87,6 +126,7 @@
     - name: Replace with a new url
       fclairamb.solidping.status_page_endpoint_subscriber:
         <<: *spec
+        uid: "{{ uid }}"
         endpoint_url: "{{ hook_url_2 }}"
       no_log: true
       register: r
