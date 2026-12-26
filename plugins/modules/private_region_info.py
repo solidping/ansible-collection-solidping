@@ -14,7 +14,8 @@ version_added: 0.2.0
 description:
   - Read one private region (by O(slug)), or every private region of the organization,
     with the operational fields the server computes (C(region), C(state), C(agentCount),
-    C(onlineAgentCount), C(capabilities), C(keyMode)).
+    C(onlineAgentCount), C(capabilities), C(keyMode), C(regionKey), C(agentsWithRegionKey),
+    C(checksNeedingReseal), C(regionKeyClassic)).
 author:
   - Florent Clairambault (@fclairamb)
 extends_documentation_fragment:

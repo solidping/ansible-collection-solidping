@@ -77,7 +77,8 @@ RETURN = r'''
 private_region:
   description:
     - The region as the server returns it, with its operational fields
-      (C(region), C(state), C(agentCount), C(onlineAgentCount), C(capabilities), C(keyMode)).
+      (C(region), C(state), C(agentCount), C(onlineAgentCount), C(capabilities), C(keyMode),
+      C(regionKey), C(agentsWithRegionKey), C(checksNeedingReseal), C(regionKeyClassic)).
       In check mode, the predicted region.
     - Empty when O(state=absent).
   returned: always
@@ -90,6 +91,9 @@ private_region:
     state: empty
     agentCount: 0
     onlineAgentCount: 0
+    keyMode: perAgent
+    agentsWithRegionKey: 0
+    checksNeedingReseal: 0
 '''
 
 from ansible.module_utils.basic import AnsibleModule
