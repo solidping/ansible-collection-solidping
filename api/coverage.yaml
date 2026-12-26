@@ -51,6 +51,9 @@ covered:
     removeStatusPageSubscriber]
   status_page_endpoint_subscriber_info: [listStatusPageSubscribers]
   status_update: [createStatusUpdate, getStatusUpdate, updateStatusUpdate, deleteStatusUpdate]
+  system_parameter: [listSystemParameters, getSystemParameter, setSystemParameter, deleteSystemParameter]
+  system_parameter_info: [listSystemParameters, getSystemParameter]
+  system_regions: [getSystemRegions, setSystemRegions]
   team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink, removeTeamLink]
   team_info: [getTeam]
   integration_identity: [setIntegrationIdentity, deleteIntegrationIdentity]
@@ -69,9 +72,6 @@ gaps:
   operations: [listIntegrationIdentities, setIntegrationIdentity, deleteIntegrationIdentity]
 - note: Status page kiosk token (#39).
   operations: [generateStatusPageKioskToken, revokeStatusPageKioskToken]
-- note: 'Server-wide settings of a self-hosted instance (super admin): system parameters and regions (#40).'
-  operations: [listSystemParameters, getSystemParameter, setSystemParameter, deleteSystemParameter, getSystemRegions,
-    setSystemRegions]
 - note: 'Check templates: save a check as a template, create or link checks from it, propagate it and set its visibility (#41).'
   operations: [listSharedTemplates, getSharedTemplate, resolveTemplate, createCheckFromTemplate, saveCheckAsTemplate,
     downloadTemplateDocument, listTemplateLinkedChecks, propagateTemplate, setTemplateVisibility, detachTemplateLink]
@@ -241,3 +241,8 @@ fields:
   status_update:
     rename:
       statusPageUid: status_page
+  system_regions:
+    rename:
+      defaultRegions: default_regions
+    skip:
+      managedByEnv: Read-only, the server ignores it on a write.
