@@ -306,6 +306,111 @@
         slug: "{{ solidping_prefix }}-shown"
         state: absent
 
+- name: Status page section toggles
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    page: "{{ solidping_prefix }}-toggles"
+  block:
+    - name: Create the page with hidden sections
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        name: Acme toggles
+        show_recent_updates: false
+        show_past_incidents: false
+      register: r
+    - name: Assert the sections are hidden
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page.settings.recentUpdates.hidden
+          - r.status_page.settings.pastIncidents.hidden
+    - name: Create it again
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        name: Acme toggles
+        show_recent_updates: false
+        show_past_incidents: false
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+    - name: Show the recent updates (check mode)
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        show_recent_updates: true
+      check_mode: true
+      register: r
+    - name: Assert the change is predicted and the server is untouched
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page.settings.recentUpdates.hidden | default(false) == false
+          - r.status_page.settings.pastIncidents.hidden
+    - name: Read the page
+      fclairamb.solidping.status_page_info:
+        slug: "{{ page }}"
+      register: r_info
+    - name: Assert the server still hides both sections
+      ansible.builtin.assert:
+        that:
+          - r_info.status_pages[0].settings.recentUpdates.hidden
+          - r_info.status_pages[0].settings.pastIncidents.hidden
+    - name: Show the recent updates
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        show_recent_updates: true
+      register: r
+    - name: Assert only the recent updates are shown again
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page.settings.recentUpdates.hidden | default(false) == false
+          - r.status_page.settings.pastIncidents.hidden
+    - name: Show the recent updates again
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        show_recent_updates: true
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+    - name: Set a toggle together with its raw section
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        show_recent_updates: false
+        settings:
+          recentUpdates:
+            hidden: false
+      register: r
+      ignore_errors: true
+    - name: Assert the conflict is refused
+      ansible.builtin.assert:
+        that:
+          - r is failed
+          - "'show_recent_updates or settings.recentUpdates' in r.msg"
+    - name: Show the past incidents and hide the recent updates again
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        show_recent_updates: false
+        show_past_incidents: true
+      register: r
+    - name: Assert each toggle moved on its own
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page.settings.recentUpdates.hidden
+          - r.status_page.settings.pastIncidents.hidden | default(false) == false
+  always:
+    - name: Delete the page
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        state: absent
+      ignore_errors: true
+
 - name: Status page display settings
   module_defaults:
     group/fclairamb.solidping.solidping:
