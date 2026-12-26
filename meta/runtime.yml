@@ -2,6 +2,8 @@
 requires_ansible: ">=2.17.0"
 action_groups:
   solidping:
+    - api_token
+    - api_token_info
     - check
     - check_info
     - notification_channel

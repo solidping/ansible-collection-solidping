@@ -9,6 +9,8 @@
 # fields:   per module, request fields that are not options of the same name (snake_case,
 #           suboptions included): rename (field: option), skip (field: reason) or gaps (field: note).
 covered:
+  api_token: [listOrgTokens, createToken, revokeToken]
+  api_token_info: [listOrgTokens]
   check: [createCheck, getCheck, updateCheck, deleteCheck, listCheckChannels, setCheckChannels, listCheckDependencies,
     createCheckDependency, updateCheckDependency, deleteCheckDependency]
   check_group: [createCheckGroup, getCheckGroup, updateCheckGroup, deleteCheckGroup]
@@ -181,6 +183,9 @@ fields:
   invitation:
     skip:
       app: Legacy request field (`dash0`/`dash`), both produce the same invite link.
+  api_token:
+    rename:
+      expiresAt: expires_at
   check:
     rename:
       checkGroupUid: check_group
