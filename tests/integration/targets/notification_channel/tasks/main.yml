@@ -7,6 +7,7 @@
       token: "{{ solidping_token }}"
   vars:
     channel_name: "{{ solidping_prefix }} hook"
+    audit_name: "{{ solidping_prefix }} audit"
   block:
     - name: Create (check mode)
       fclairamb.solidping.notification_channel:
@@ -69,6 +70,94 @@
           - r.notification_channels | length == 1
           - r.notification_channels[0].settings.url == 'https://hooks.acme.com/b'
 
+    - name: Create an audit stream channel (check mode)
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        type: webhook
+        settings:
+          url: https://hooks.acme.com/audit
+        audit_stream:
+          enabled: true
+          categories: [check, incident]
+      check_mode: true
+      register: a1
+    - name: Create an audit stream channel
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        type: webhook
+        settings:
+          url: https://hooks.acme.com/audit
+        audit_stream:
+          enabled: true
+          categories: [incident, check]
+      register: a2
+    - name: Create it again
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        type: webhook
+        settings:
+          url: https://hooks.acme.com/audit
+        audit_stream:
+          enabled: true
+          categories: [check, incident]
+      register: a3
+    - name: Assert the audit stream was created and is idempotent
+      ansible.builtin.assert:
+        that:
+          - a1 is changed
+          - a2 is changed
+          - a3 is not changed
+          - a2.notification_channel.auditStream.enabled
+          - a2.notification_channel.auditStream.categories | sort == ['check', 'incident']
+
+    - name: Update the audit stream categories
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        audit_stream:
+          enabled: true
+          categories: [config]
+      register: a4
+    - name: Update it again
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        audit_stream:
+          enabled: true
+          categories: [config]
+      register: a5
+    - name: Assert the category update is idempotent
+      ansible.builtin.assert:
+        that:
+          - a4 is changed
+          - a5 is not changed
+          - a5.notification_channel.auditStream.categories == ['config']
+
+    - name: Disable the audit stream
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        audit_stream:
+          enabled: false
+      register: a6
+    - name: Disable it again
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        audit_stream:
+          enabled: false
+      register: a7
+    - name: Assert the disable is idempotent
+      ansible.builtin.assert:
+        that:
+          - a6 is changed
+          - a7 is not changed
+
+    - name: Delete the audit stream channel
+      fclairamb.solidping.notification_channel:
+        name: "{{ audit_name }}"
+        state: absent
+      register: a8
+    - name: Assert it was deleted
+      ansible.builtin.assert:
+        that: [a8 is changed]
+
     - name: Delete
       fclairamb.solidping.notification_channel:
         name: "{{ channel_name }}"
@@ -89,4 +178,11 @@
         org: "{{ solidping_org }}"
         token: "{{ solidping_token }}"
         name: "{{ solidping_prefix }} hook"
+        state: absent
+    - name: Clean up the audit stream channel
+      fclairamb.solidping.notification_channel:
+        url: "{{ solidping_url }}"
+        org: "{{ solidping_org }}"
+        token: "{{ solidping_token }}"
+        name: "{{ solidping_prefix }} audit"
         state: absent

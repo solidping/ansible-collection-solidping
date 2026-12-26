@@ -268,8 +268,8 @@ fields:
     skip:
       slug: Manifest key written by `sp apply` at creation; it cannot be updated.
   notification_channel:
-    gaps:
-      auditStream: 'Audit stream settings of the channel (`audit_stream`, #45).'
+    rename:
+      auditStream: audit_stream
   org_settings:
     gaps:
       auditRetentionDays: 'Audit log retention raised by the organization (`audit_retention_days`, #46).'
