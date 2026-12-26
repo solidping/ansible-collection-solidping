@@ -25,6 +25,8 @@ parameters and private regions.
 | `report_schedule` / `report_schedule_info` | Scheduled availability reports |
 | `severity` / `severity_info` | Incident severities |
 | `team` / `team_info` | Teams, their members and entity links |
+| `member` / `member_info` | Members of the organization (users and their roles) |
+| `invitation` / `invitation_info` | Invitations to join the organization |
 | `event_feed` / `event_feed_info` | Event feeds (Atom) |
 | `org_parameter` / `org_parameter_info` | Organization parameters (`${param:key}`) |
 | `org_settings` | Settings of the organization (two-factor requirement, session length, default escalation policy, ...) |

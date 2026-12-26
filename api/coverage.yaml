@@ -16,6 +16,10 @@ covered:
   check_info: [getCheck]
   escalation_policy: [createEscalationPolicy, getEscalationPolicy, updateEscalationPolicy, deleteEscalationPolicy]
   escalation_policy_info: [getEscalationPolicy]
+  invitation: [createInvitation, deleteInvitation]
+  invitation_info: [listInvitations]
+  member: [addMember, getMember, updateMember, removeMember]
+  member_info: [listMembers, getMember]
   event_feed: [listEventFeeds, createEventFeed, rotateEventFeed, revokeEventFeed]
   maintenance_window: [createMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow, deleteMaintenanceWindow,
     listMaintenanceWindowChecks, setMaintenanceWindowChecks]
@@ -47,6 +51,8 @@ gaps:
 - note: 'Organization members and invitations: member, invitation (#35).'
   operations: [listMembers, addMember, getMember, updateMember, removeMember, listInvitations, createInvitation,
     deleteInvitation]
+- note: Organization profile (name) and logo (#34).
+  operations: [updateOrgProfile, uploadOrgLogo, deleteOrgLogo]
 - note: 'API tokens of the organization: an api_token module (#36).'
   operations: [listOrgTokens, createToken, revokeToken]
 - note: Link between SolidPing users and their identity in an integration (Slack user id, ...) (#37).
@@ -172,6 +178,9 @@ skipped:
 - reason: Public free tools.
   operations: [runTool]
 fields:
+  invitation:
+    skip:
+      app: Legacy request field (`dash0`/`dash`), both produce the same invite link.
   check:
     rename:
       checkGroupUid: check_group

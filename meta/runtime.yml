@@ -37,5 +37,9 @@ action_groups:
     - on_call_schedule_info
     - on_call_schedule_override
     - on_call_schedule_override_info
+    - member
+    - member_info
+    - invitation
+    - invitation_info
     - team
     - team_info
