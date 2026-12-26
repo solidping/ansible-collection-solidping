@@ -27,6 +27,7 @@ action_groups:
     - org_parameter
     - org_parameter_info
     - org_settings
+    - org_profile
     - org_default_regions
     - private_region
     - private_region_info

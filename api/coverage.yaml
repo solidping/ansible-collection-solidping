@@ -27,6 +27,7 @@ covered:
   on_call_schedule_override: [listOncallOverrides, createOncallOverride, deleteOncallOverride]
   org_default_regions: [getOrgDefaultRegions, setOrgDefaultRegions]
   org_parameter: [listOrgParameters, getOrgParameter, setOrgParameter, deleteOrgParameter]
+  org_profile: [updateOrgProfile, uploadOrgLogo, deleteOrgLogo]
   org_settings: [getOrgSettings, updateOrgSettings]
   private_region: [listPrivateRegions, createPrivateRegion, updatePrivateRegion, deletePrivateRegion]
   private_region_info: [listPrivateRegions]
@@ -43,8 +44,6 @@ covered:
   team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink, removeTeamLink]
   team_info: [getTeam]
 gaps:
-- note: Organization profile (name) and logo (#34).
-  operations: [updateOrgProfile, uploadOrgLogo, deleteOrgLogo]
 - note: 'Organization members and invitations: member, invitation (#35).'
   operations: [listMembers, addMember, getMember, updateMember, removeMember, listInvitations, createInvitation,
     deleteInvitation]
@@ -199,6 +198,9 @@ fields:
   org_settings:
     gaps:
       auditRetentionDays: 'Audit log retention raised by the organization (`audit_retention_days`, #46).'
+  org_profile:
+    skip:
+      slug: Renaming the slug moves every URL of the organization and a PAT cannot carry it out on 0.73; rename it from the dashboard.
   status_page:
     skip:
       checkUids: Seeds the default section at creation; sections are managed with status_page_section.

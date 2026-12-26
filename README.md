@@ -28,6 +28,7 @@ parameters and private regions.
 | `event_feed` / `event_feed_info` | Event feeds (Atom) |
 | `org_parameter` / `org_parameter_info` | Organization parameters (`${param:key}`) |
 | `org_settings` | Settings of the organization (two-factor requirement, session length, default escalation policy, ...) |
+| `org_profile` | Profile of the organization (display name and logo) |
 | `org_default_regions` | Regions a check created without regions runs from |
 | `private_region` / `private_region_info` | Private agent regions |
 

@@ -1,0 +1,177 @@
+- name: Organization profile module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+  block:
+    - name: Read the original profile
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/auth/me"
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: me
+    - name: Keep the baseline
+      ansible.builtin.set_fact:
+        baseline_name: "{{ me.json.organization.name }}"
+        baseline_logo_url: "{{ me.json.organization.logoUrl | default('') }}"
+
+    - name: Change the name (check mode)
+      fclairamb.solidping.org_profile:
+        name: Acme Corporation
+      check_mode: true
+      register: r
+    - name: Assert a change is predicted and the server is untouched
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.name == 'Acme Corporation'
+          - r.diff.after.name == 'Acme Corporation'
+    - name: Read the profile again
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/auth/me"
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: me
+    - name: Assert the name is unchanged
+      ansible.builtin.assert:
+        that:
+          - me.json.organization.name == baseline_name
+
+    - name: Change the name
+      fclairamb.solidping.org_profile:
+        name: Acme Corporation
+      register: r
+    - name: Assert it changed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.name == 'Acme Corporation'
+    - name: Set the same name again
+      fclairamb.solidping.org_profile:
+        name: Acme Corporation
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Set an external logo URL (check mode)
+      fclairamb.solidping.org_profile:
+        logo_url: https://acme.com/brand/logo.png
+      check_mode: true
+      register: r
+    - name: Assert a change is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl == 'https://acme.com/brand/logo.png'
+    - name: Set an external logo URL
+      fclairamb.solidping.org_profile:
+        logo_url: https://acme.com/brand/logo.png
+      register: r
+    - name: Assert it changed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl == 'https://acme.com/brand/logo.png'
+    - name: Set the same logo URL again
+      fclairamb.solidping.org_profile:
+        logo_url: https://acme.com/brand/logo.png
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Change the logo URL
+      fclairamb.solidping.org_profile:
+        logo_url: https://acme.com/brand/logo-2.png
+      register: r
+    - name: Assert it changed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl == 'https://acme.com/brand/logo-2.png'
+
+    - name: Upload a logo (check mode)
+      fclairamb.solidping.org_profile:
+        logo_file_base64: "{{ png }}"
+        logo_file_content_type: image/png
+      check_mode: true
+      register: r
+    - name: Assert an upload is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl.startswith('/pub/assets/')
+    - name: Upload a logo
+      fclairamb.solidping.org_profile:
+        logo_file_base64: "{{ png }}"
+        logo_file_content_type: image/png
+      register: r
+    - name: Assert the logo was uploaded
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl.startswith('/pub/assets/')
+    - name: Keep the uploaded path
+      ansible.builtin.set_fact:
+        uploaded_logo_url: "{{ r.org_profile.logoUrl }}"
+
+    - name: Upload the same logo again
+      fclairamb.solidping.org_profile:
+        logo_file_base64: "{{ png }}"
+        logo_file_content_type: image/png
+      register: r
+    - name: Assert it is idempotent (the same bytes are not re-uploaded)
+      ansible.builtin.assert:
+        that: [r is not changed]
+    - name: Read the profile again
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/auth/me"
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: me
+    - name: Assert the uploaded path did not change
+      ansible.builtin.assert:
+        that:
+          - me.json.organization.logoUrl == uploaded_logo_url
+
+    - name: Clear the logo (check mode)
+      fclairamb.solidping.org_profile:
+        logo_url: ""
+      check_mode: true
+      register: r
+    - name: Assert a clearing is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl is none
+    - name: Clear the logo
+      fclairamb.solidping.org_profile:
+        logo_url: ""
+      register: r
+    - name: Assert the logo is cleared
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.org_profile.logoUrl is none
+    - name: Clear the logo again
+      fclairamb.solidping.org_profile:
+        logo_url: ""
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+  always:
+    - name: Restore the baseline profile
+      fclairamb.solidping.org_profile:
+        name: "{{ baseline_name }}"
+        logo_url: "{{ baseline_logo_url }}"
+    - name: Assert the restore is idempotent
+      fclairamb.solidping.org_profile:
+        name: "{{ baseline_name }}"
+        logo_url: "{{ baseline_logo_url }}"
+      register: r
+      failed_when: r is changed
