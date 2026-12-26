@@ -160,7 +160,7 @@ How the modules compare:
 Each module documents its options: `ansible-doc fclairamb.solidping.check`.
 
 Other ways to drive SolidPing from Ansible (`sp apply`, Event-Driven Ansible on webhooks) are in the
-[SolidPing documentation](https://docs.solidping.io/docs/ansible).
+[SolidPing documentation](https://docs.solidping.io/ansible).
 
 ## Developing
 
