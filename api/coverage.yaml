@@ -43,6 +43,7 @@ covered:
   slo: [createSlo, getSlo, updateSlo, deleteSlo, listSloAlertPolicies, getSloAlertPolicy, updateSloAlertPolicy]
   status_page: [createStatusPage, getStatusPage, updateStatusPage, deleteStatusPage]
   status_page_info: [getStatusPage]
+  status_page_kiosk_token: [generateStatusPageKioskToken, revokeStatusPageKioskToken]
   status_page_section: [listStatusPageSections, createStatusPageSection, getStatusPageSection, updateStatusPageSection,
     deleteStatusPageSection, listStatusPageResources, createStatusPageResource, updateStatusPageResource,
     deleteStatusPageResource, reorderStatusPageResources]
