@@ -29,6 +29,8 @@ covered:
   member: [addMember, getMember, updateMember, removeMember]
   member_info: [listMembers, getMember]
   event_feed: [listEventFeeds, createEventFeed, rotateEventFeed, revokeEventFeed]
+  knowledge: [createKnowledge, getKnowledge, updateKnowledge, deleteKnowledge]
+  knowledge_info: [listKnowledge, getKnowledge]
   maintenance_window: [createMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow, deleteMaintenanceWindow,
     listMaintenanceWindowChecks, setMaintenanceWindowChecks]
   notification_channel: [createChannel, getChannel, updateChannel, deleteChannel]

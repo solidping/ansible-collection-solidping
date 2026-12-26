@@ -1,0 +1,365 @@
+- name: Knowledge module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    check_slug: "{{ solidping_prefix }}-api"
+    runbook_title: "{{ solidping_prefix }} API 5xx spike"
+    context_body: "SolidPing runs at acme.com for {{ solidping_prefix }}."
+    uri_headers:
+      Authorization: "Bearer {{ solidping_token }}"
+    uri_base: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}"
+  block:
+    - name: Create an http check to scope entries on
+      fclairamb.solidping.check:
+        slug: "{{ check_slug }}"
+        name: API
+        type: http
+        config:
+          url: https://api.acme.com/health
+      register: check
+
+    - name: Create the org context (check mode)
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        body: "{{ context_body }}"
+        fields:
+          owner: platform@acme.com
+          logs: loki, tenant acme
+          criticality: critical
+      check_mode: true
+      register: r
+
+    - name: Assert the creation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.knowledge.fields.owner == 'platform@acme.com'
+
+    - name: Assert nothing was created in check mode
+      fclairamb.solidping.knowledge_info:
+        scope_type: org
+        kind: context
+      register: info
+    - name: Assert nothing was created
+      ansible.builtin.assert:
+        that:
+          - info.knowledge | selectattr('body', 'equalto', context_body) | list | length == 0
+
+    - name: Create the org context
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        body: "{{ context_body }}"
+        fields:
+          owner: platform@acme.com
+          logs: loki, tenant acme
+          criticality: critical
+      register: r2
+
+    - name: Create the org context again
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        body: "{{ context_body }}"
+        fields:
+          owner: platform@acme.com
+          logs: loki, tenant acme
+          criticality: critical
+      register: r3
+
+    - name: Assert the creation is idempotent
+      ansible.builtin.assert:
+        that:
+          - r2 is changed
+          - r2.knowledge.fields.criticality == 'critical'
+          - r3 is not changed
+
+    - name: Update the body and the fields (owner changed, logs left out)
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        body: "{{ context_body }} Read the runbooks first."
+        fields:
+          owner: sre@acme.com
+          criticality: high
+      register: r
+
+    - name: Update again
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        body: "{{ context_body }} Read the runbooks first."
+        fields:
+          owner: sre@acme.com
+          criticality: high
+      register: r2
+
+    - name: Assert the fields are written as a whole
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.knowledge.fields.owner == 'sre@acme.com'
+          - r.knowledge.fields.criticality == 'high'
+          - r.knowledge.fields.logs is not defined
+          - r2 is not changed
+
+    - name: Clear the fields (check mode)
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        fields: {}
+      check_mode: true
+      register: r
+
+    - name: Assert the clearing is predicted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Clear the fields
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        fields: {}
+      register: r2
+
+    - name: Clear the fields again
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        fields: {}
+      register: r3
+
+    - name: Assert the fields are cleared
+      ansible.builtin.assert:
+        that:
+          - r2 is changed
+          - r2.knowledge.fields is not defined
+          - r3 is not changed
+
+    - name: Create a check-scoped runbook, archived, with a trigger (check mode)
+      fclairamb.solidping.knowledge:
+        scope_type: check
+        scope_uid: "{{ check_slug }}"
+        kind: runbook
+        title: "{{ runbook_title }}"
+        body: 1. Check the latest deployment. 2. Roll back if it is newer than an hour.
+        status: archived
+        trigger:
+          'on': incident
+          check_types: [http]
+          failure_reason_contains: [500, internal]
+          labels: [service:api]
+      check_mode: true
+      register: r
+
+    - name: Assert the creation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.knowledge.trigger.on == 'incident'
+
+    - name: Create the runbook
+      fclairamb.solidping.knowledge:
+        scope_type: check
+        scope_uid: "{{ check_slug }}"
+        kind: runbook
+        title: "{{ runbook_title }}"
+        body: 1. Check the latest deployment. 2. Roll back if it is newer than an hour.
+        status: archived
+        trigger:
+          'on': incident
+          check_types: [http]
+          failure_reason_contains: [500, internal]
+          labels: [service:api]
+      register: r2
+
+    - name: Create the runbook again
+      fclairamb.solidping.knowledge:
+        scope_type: check
+        scope_uid: "{{ check_slug }}"
+        kind: runbook
+        title: "{{ runbook_title }}"
+        body: 1. Check the latest deployment. 2. Roll back if it is newer than an hour.
+        status: archived
+        trigger:
+          'on': incident
+          check_types: [http]
+          failure_reason_contains: [500, internal]
+          labels: [service:api]
+      register: r3
+
+    - name: Remember the runbook uid
+      ansible.builtin.set_fact:
+        runbook_uid: "{{ r2.knowledge.uid }}"
+
+    - name: Assert the runbook was archived on create, and it is idempotent
+      ansible.builtin.assert:
+        that:
+          - r2 is changed
+          - r2.knowledge.status == 'archived'
+          - r2.knowledge.trigger.checkTypes == ['http']
+          - r2.knowledge.trigger.labels == ['service:api']
+          - r3 is not changed
+
+    - name: Activate it and change the trigger labels
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        status: active
+        trigger:
+          labels: [service:api, env:prod]
+      register: r
+
+    - name: Assert the status and trigger update (the trigger is written as a whole)
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.knowledge.status == 'active'
+          - r.knowledge.trigger.labels == ['service:api', 'env:prod']
+          - r.knowledge.trigger.checkTypes is not defined
+
+    - name: Clear the trigger
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        trigger: {}
+      register: r2
+
+    - name: Clear the trigger again
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        trigger: {}
+      register: r3
+
+    - name: Assert the trigger is cleared
+      ansible.builtin.assert:
+        that:
+          - r2 is changed
+          - r2.knowledge.trigger is not defined
+          - r3 is not changed
+
+    - name: Rename the runbook
+      fclairamb.solidping.knowledge:
+        uid: "{{ r2.knowledge.uid }}"
+        title: "{{ runbook_title }} (v2)"
+      register: r
+
+    - name: Assert the rename
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.knowledge.title == runbook_title ~ ' (v2)'
+
+    - name: Read every entry
+      fclairamb.solidping.knowledge_info:
+      register: all_entries
+    - name: Read the runbooks of the check, by scope and kind
+      fclairamb.solidping.knowledge_info:
+        scope_type: check
+        scope_uid: "{{ check_slug }}"
+        kind: runbook
+      register: runbooks
+    - name: Read the org context
+      fclairamb.solidping.knowledge_info:
+        scope_type: org
+        kind: context
+      register: contexts
+    - name: Read one entry by uid
+      fclairamb.solidping.knowledge_info:
+        uid: "{{ runbook_uid }}"
+      register: by_uid
+    - name: Assert the reads
+      ansible.builtin.assert:
+        that:
+          - all_entries.knowledge | selectattr('uid', 'equalto', runbook_uid) | list | length == 1
+          - runbooks.knowledge | length == 1
+          - runbooks.knowledge[0].uid == runbook_uid
+          - contexts.knowledge | length == 1
+          - by_uid.knowledge | length == 1
+          - by_uid.knowledge[0].title == runbook_title ~ ' (v2)'
+
+    - name: Refuse a scope_uid with an org scope
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        scope_uid: "{{ check_slug }}"
+        kind: context
+        body: nope
+      register: bad
+      ignore_errors: true
+    - name: Assert it is refused
+      ansible.builtin.assert:
+        that:
+          - bad is failed
+          - "'scope_uid is not used' in bad.msg"
+
+    - name: Refuse fields on a runbook
+      fclairamb.solidping.knowledge:
+        uid: "{{ runbook_uid }}"
+        fields:
+          owner: sre@acme.com
+      register: bad2
+      ignore_errors: true
+    - name: Assert it is refused
+      ansible.builtin.assert:
+        that:
+          - bad2 is failed
+          - "'only a context has fields' in bad2.msg"
+
+    - name: Delete the runbook (check mode)
+      fclairamb.solidping.knowledge:
+        uid: "{{ runbook_uid }}"
+        state: absent
+      check_mode: true
+      register: r
+    - name: Assert the deletion is predicted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Delete the runbook
+      fclairamb.solidping.knowledge:
+        uid: "{{ runbook_uid }}"
+        state: absent
+      register: r2
+    - name: Delete the runbook again
+      fclairamb.solidping.knowledge:
+        uid: "{{ runbook_uid }}"
+        state: absent
+      register: r3
+    - name: Assert the deletion is idempotent
+      ansible.builtin.assert:
+        that: [r2 is changed, r3 is not changed]
+
+    - name: Delete the context
+      fclairamb.solidping.knowledge:
+        scope_type: org
+        kind: context
+        state: absent
+      register: r4
+    - name: Assert the context is deleted
+      ansible.builtin.assert:
+        that: [r4 is changed]
+  always:
+    - name: List every remaining entry
+      fclairamb.solidping.knowledge_info:
+      register: leftovers
+      ignore_errors: true
+
+    - name: Delete every remaining entry of this target
+      ansible.builtin.uri:
+        url: "{{ uri_base }}/knowledge/{{ item.uid }}"
+        method: DELETE
+        headers: "{{ uri_headers }}"
+        status_code: [200, 204, 404]
+      loop: "{{ (leftovers.knowledge | default([]))
+               | selectattr('scopeType', 'equalto', 'org')
+               | selectattr('body', 'contains', solidping_prefix) | list }}"
+      ignore_errors: true
+
+    - name: Delete the check
+      fclairamb.solidping.check:
+        url: "{{ solidping_url }}"
+        org: "{{ solidping_org }}"
+        token: "{{ solidping_token }}"
+        slug: "{{ check_slug }}"
+        state: absent
+      ignore_errors: true

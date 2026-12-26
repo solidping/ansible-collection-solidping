@@ -34,6 +34,7 @@ parameters and private regions.
 | `invitation` / `invitation_info` | Invitations to join the organization |
 | `integration_identity` / `integration_identity_info` | Identity of a member on an integration (Slack user id, ...) |
 | `event_feed` / `event_feed_info` | Event feeds (Atom) |
+| `knowledge` / `knowledge_info` | Knowledge entries: the context of a scope, notes and runbooks |
 | `org_parameter` / `org_parameter_info` | Organization parameters (`${param:key}`) |
 | `org_settings` | Settings of the organization (two-factor requirement, session length, default escalation policy, ...) |
 | `org_profile` | Profile of the organization (display name and logo) |
