@@ -87,6 +87,18 @@ options:
       - The server stores the opposite value (V(hidden)); Omitted leaves the server value untouched.
     type: bool
     version_added: 0.2.0
+  show_recent_updates:
+    description:
+      - Show the recent updates timeline on the public page. Requires SolidPing 0.73 or later.
+      - The server stores the opposite value (V(hidden)); Omitted leaves the server value untouched.
+    type: bool
+    version_added: 0.3.0
+  show_past_incidents:
+    description:
+      - Show the past incidents history section on the public page. Requires SolidPing 0.73 or later.
+      - The server stores the opposite value (V(hidden)); Omitted leaves the server value untouched.
+    type: bool
+    version_added: 0.3.0
   maintenance_past_days:
     description:
       - How many days the page keeps showing a maintenance window after it ended, 0 to 90.
@@ -104,7 +116,9 @@ options:
       - 'V(availability) holds the thresholds of the availability bars, for example
         C({"thresholdUp": 99.9, "thresholdDegraded": 99, "excludeMaintenance": true}). V(theme) holds the
         colors of the page.'
-      - The V(subscriptions) section is what O(show_subscriptions) writes. Set one or the other.
+      - The V(subscriptions) section is what O(show_subscriptions) writes, V(recentUpdates) is what
+        O(show_recent_updates) writes and V(pastIncidents) is what O(show_past_incidents) writes.
+        Set one or the other.
     type: dict
     version_added: 0.2.0
   refresh_interval_seconds:
@@ -225,22 +239,32 @@ FIELDS = (
 )
 
 
+HIDDEN_FLAG_SECTIONS = ('subscriptions', 'recentUpdates', 'pastIncidents')
+
+
 def desired_settings(module, params):
-    """The sections of `settings` the task writes, `show_subscriptions` included."""
+    """The sections of `settings` the task writes, the show_* toggles included."""
     settings = dict(params['settings'] or {})
-    if params['show_subscriptions'] is not None:
-        if 'subscriptions' in settings:
-            module.fail_json(msg='set show_subscriptions or settings.subscriptions, not both')
-        settings['subscriptions'] = {'hidden': not params['show_subscriptions']}
+    for option, section in (('show_subscriptions', 'subscriptions'),
+                            ('show_recent_updates', 'recentUpdates'),
+                            ('show_past_incidents', 'pastIncidents')):
+        value = params[option]
+        if value is None:
+            continue
+        if section in settings:
+            module.fail_json(msg='set {0} or settings.{1}, not both'.format(option, section))
+        settings[section] = {'hidden': not value}
     return settings
 
 
 def same_settings_section(name, desired, current):
     """A section of `settings` is replaced as a whole: compare it whole.
 
-    The subscriptions section is the exception: only its `hidden` flag is compared.
+    The show_* toggle sections are the exception: only their `hidden` flag is compared, so the
+    other keys the server may hold (or the empty section it returns when the flag is false)
+    never show as a change.
     """
-    if name == 'subscriptions' and isinstance(desired, dict) and list(desired) == ['hidden']:
+    if name in HIDDEN_FLAG_SECTIONS and isinstance(desired, dict) and list(desired) == ['hidden']:
         return bool(desired['hidden']) == bool((current or {}).get('hidden'))
     return same_value(desired, current)
 
@@ -278,6 +302,8 @@ def main():
         show_availability=dict(type='bool'),
         show_response_time=dict(type='bool'),
         show_subscriptions=dict(type='bool'),
+        show_recent_updates=dict(type='bool'),
+        show_past_incidents=dict(type='bool'),
         refresh_interval_seconds=dict(type='int', choices=[0, 15, 30, 60, 300]),
         history_period=dict(type='str', choices=['24h', '7d', '30d', '90d']),
         language=dict(type='str'),
@@ -343,9 +369,9 @@ def main():
         changes = changed_fields(current, desired)
         if 'customDomain' in changes and changes['customDomain'] == '':
             changes['customDomain'] = None
-        # The server stores the subscription widget as the opposite of `show_subscriptions`,
-        # in the `subscriptions` section of `settings`; patching only that section leaves the
-        # other sections (branding, theme, availability) untouched.
+        # The server stores the show_* toggles as the opposite of the option, in sections of
+        # `settings`; patching only those sections leaves the other ones (branding, theme,
+        # availability) untouched.
         current_settings = current.get('settings') or {}
         settings_changes = dict((name, section) for name, section in settings.items()
                                 if not same_settings_section(name, section, current_settings.get(name)))

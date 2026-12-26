@@ -1,0 +1,343 @@
+- name: Invitation and member modules
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    invite_email: "{{ solidping_prefix }}-alice@acme.com"
+    probe_password: "{{ solidping_prefix }}-Passw0rd"
+    api: "{{ solidping_url }}/api/v1"
+    headers:
+      Authorization: "Bearer {{ solidping_token }}"
+      Content-Type: application/json
+  block:
+    # --- invitation ---
+
+    - name: Invite (check mode)
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: viewer
+      check_mode: true
+      no_log: true
+      register: r
+    - name: Assert the invitation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.invitation.email == invite_email
+          - r.invitation.role == 'viewer'
+
+    - name: Invite
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: viewer
+      no_log: true
+      register: r
+    - name: Assert the invitation is created with its one-time link
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.invitation.email == invite_email
+          - r.invitation.role == 'viewer'
+          - r.invitation.token is defined
+          - r.invitation.inviteUrl is defined
+          - r.invitation.inviteUrl is search('/invite/')
+
+    - name: Remember the invitation token and uid
+      ansible.builtin.set_fact:
+        invite_token: "{{ r.invitation.token }}"
+        invite_uid: "{{ r.invitation.uid }}"
+        invite_url: "{{ r.invitation.inviteUrl }}"
+      no_log: true
+
+    - name: Invite again
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: viewer
+      no_log: true
+      register: r
+    - name: Assert the invitation is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.invitation.uid == invite_uid
+
+    - name: Read the pending invitations
+      fclairamb.solidping.invitation_info:
+      register: r
+    - name: Assert the list sees the pending invitation
+      ansible.builtin.assert:
+        that:
+          - r.invitations | selectattr('email', 'equalto', invite_email) | list | length == 1
+
+    - name: Read the invitation by email
+      fclairamb.solidping.invitation_info:
+        email: "{{ invite_email }}"
+      register: r
+    - name: Assert the email lookup finds the invitation
+      ansible.builtin.assert:
+        that:
+          - r.invitations | length == 1
+          - r.invitations.0.uid == invite_uid
+          - r.invitations.0.token is not defined
+
+    - name: A different role re-invites (check mode)
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: user
+      check_mode: true
+      no_log: true
+      register: r
+    - name: Assert the replacement is predicted and the old uid is dropped
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.invitation.uid == none
+          - r.invitation.role == 'user'
+
+    - name: Revoke before replacing
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert the revocation
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.invitation == {}
+
+    - name: Re-invite as a user
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: user
+      no_log: true
+      register: r
+    - name: Assert the new invitation has a new uid
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.invitation.uid != invite_uid
+          - r.invitation.role == 'user'
+          - r.invitation.token is defined
+
+    - name: Remember the new token
+      ansible.builtin.set_fact:
+        invite_token: "{{ r.invitation.token }}"
+      no_log: true
+
+    - name: Revoke it again
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        state: absent
+      no_log: true
+
+    - name: Revoke again (idempotent absent)
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert the revocation is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+
+    # --- the probe account the member tests need ---
+
+    - name: Re-invite the probe account
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        role: viewer
+      no_log: true
+      register: r
+
+    - name: Remember the probe invitation token
+      ansible.builtin.set_fact:
+        invite_token: "{{ r.invitation.token }}"
+      no_log: true
+
+    - name: Accept the invitation with a new account
+      ansible.builtin.uri:
+        url: "{{ api }}/auth/accept-invite"
+        method: POST
+        use_netrc: false
+        body_format: json
+        body:
+          token: "{{ invite_token }}"
+          name: Probe Alice
+          password: "{{ probe_password }}"
+        status_code: 200
+      no_log: true
+      register: probe_account
+
+    - name: Accepting an invitation created a membership, remove it for the member tests
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        state: absent
+      register: r
+    - name: Assert the probe membership was removed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.member == {}
+
+    # --- member ---
+
+    - name: Add the member (check mode)
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: viewer
+      check_mode: true
+      register: r
+    - name: Assert the membership is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.member.email == invite_email
+          - r.member.role == 'viewer'
+
+    - name: Add the member
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: viewer
+      register: r
+    - name: Assert the membership
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.member.email == invite_email
+          - r.member.role == 'viewer'
+          - r.member.userUid is defined
+          - r.member.uid is defined
+
+    - name: Remember the membership uid
+      ansible.builtin.set_fact:
+        member_uid: "{{ r.member.uid }}"
+
+    - name: Add the member again
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: viewer
+      register: r
+    - name: Assert the membership is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+
+    - name: Read the members
+      fclairamb.solidping.member_info:
+      register: r
+    - name: Assert the list sees the member
+      ansible.builtin.assert:
+        that:
+          - r.members | selectattr('email', 'equalto', invite_email) | list | length == 1
+
+    - name: Read the member by email
+      fclairamb.solidping.member_info:
+        email: "{{ invite_email }}"
+      register: r
+    - name: Assert the email lookup finds the member
+      ansible.builtin.assert:
+        that:
+          - r.members | length == 1
+          - r.members.0.uid == member_uid
+
+    - name: Read the member by uid
+      fclairamb.solidping.member_info:
+        uid: "{{ member_uid }}"
+      register: r
+    - name: Assert the uid lookup finds the member
+      ansible.builtin.assert:
+        that:
+          - r.members | length == 1
+          - r.members.0.email == invite_email
+
+    - name: Read the viewers
+      fclairamb.solidping.member_info:
+        role: viewer
+      register: r
+    - name: Assert the role filter keeps the probe member
+      ansible.builtin.assert:
+        that:
+          - r.members | selectattr('email', 'equalto', invite_email) | list | length == 1
+
+    - name: Change the role (check mode)
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: user
+      check_mode: true
+      register: r
+    - name: Assert the role change is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.diff.after.role == 'user'
+
+    - name: Change the role
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: user
+      register: r
+    - name: Assert the role change
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.member.role == 'user'
+          - r.member.uid == member_uid
+
+    - name: Change the role again
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        role: user
+      register: r
+    - name: Assert the role change is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+
+    - name: Remove the member (check mode)
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        state: absent
+      check_mode: true
+      register: r
+    - name: Assert the removal is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+
+    - name: Remove the member
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        state: absent
+      register: r
+    - name: Assert the removal
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.member == {}
+
+    - name: Remove the member again
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        state: absent
+      register: r
+    - name: Assert the removal is idempotent (the account is kept)
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+
+  always:
+    - name: Remove any leftover membership of the probe account
+      fclairamb.solidping.member:
+        email: "{{ invite_email }}"
+        state: absent
+      ignore_errors: true
+
+    - name: Revoke any leftover pending invitation for the probe account
+      fclairamb.solidping.invitation:
+        email: "{{ invite_email }}"
+        state: absent
+      ignore_errors: true

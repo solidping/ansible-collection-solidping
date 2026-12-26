@@ -2,14 +2,23 @@
 requires_ansible: ">=2.17.0"
 action_groups:
   solidping:
+    - api_token
+    - api_token_info
+    - agent_token
+    - agent_token_info
     - check
     - check_info
+    - check_template
+    - check_template_info
     - notification_channel
     - notification_channel_info
     - status_page
     - status_page_info
     - status_page_section
     - status_page_section_info
+    - status_page_endpoint_subscriber
+    - status_page_endpoint_subscriber_info
+    - status_page_kiosk_token
     - maintenance_window
     - maintenance_window_info
     - check_group
@@ -24,17 +33,31 @@ action_groups:
     - severity_info
     - event_feed
     - event_feed_info
+    - knowledge
+    - knowledge_info
     - org_parameter
     - org_parameter_info
     - org_settings
+    - org_profile
     - org_default_regions
+    - system_parameter
+    - system_parameter_info
+    - system_regions
+    - agent_enrollment_token
     - private_region
     - private_region_info
+    - private_region_key
     - escalation_policy
     - escalation_policy_info
     - on_call_schedule
     - on_call_schedule_info
     - on_call_schedule_override
     - on_call_schedule_override_info
+    - member
+    - member_info
+    - invitation
+    - invitation_info
     - team
     - team_info
+    - integration_identity
+    - integration_identity_info

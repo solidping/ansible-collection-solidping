@@ -63,6 +63,16 @@ options:
       - Turning it on fails when the user of O(token) has none, and emails the members who have none.
         It cannot be turned off while the server enforces it.
     type: bool
+  audit_retention_days:
+    description:
+      - How long the organization keeps its audit events, in days, beyond the server window.
+      - Owners only. Must be above the server window (C(auditRetentionDefaultDays) in the returned
+        settings) and at most C(auditRetentionMaxDays). V(0) clears the override and goes back
+        to the server window. Omitted, the server value is left untouched.
+      - Lowering the retention makes older events eligible for deletion at the server daily sweep,
+        which cannot be undone.
+    type: int
+    version_added: 0.3.0
 '''
 
 EXAMPLES = r'''
@@ -101,6 +111,10 @@ settings:
     requireTwoFactorEnforcedByServer: false
     membersWithoutTwoFactor: 0
     inheritingCheckCount: 4
+    auditRetentionDays: 730
+    auditRetentionSource: organization
+    auditRetentionDefaultDays: 365
+    auditRetentionMaxDays: 1095
 '''
 
 from ansible.module_utils.basic import AnsibleModule
@@ -125,6 +139,7 @@ FIELDS = (
     ('reminder_interval_seconds', 'reminderIntervalSeconds'),
     ('status_page_allowed_embed_origins', 'statusPageAllowedEmbedOrigins'),
     ('require_two_factor', 'requireTwoFactor'),
+    ('audit_retention_days', 'auditRetentionDays'),
 )
 
 
@@ -135,8 +150,17 @@ def same_session(desired, current):
     return same_value(desired, current)
 
 
+def same_retention(desired, current):
+    """A retention of 0 clears the override: the server window applies again."""
+    if desired <= 0:
+        return current.get('auditRetentionSource') != 'organization'
+    return (current.get('auditRetentionSource') == 'organization'
+            and same_value(desired, current.get('auditRetentionDays')))
+
+
 def main():
     argument_spec = dict(
+        audit_retention_days=dict(type='int'),
         registration_email_pattern=dict(type='str'),
         session_max_duration_seconds=dict(type='int'),
         default_escalation_policy_uid=dict(type='str'),
@@ -162,11 +186,32 @@ def main():
 
         path = api.org_path('settings')
         current = api.request('GET', path)
+        retention = params['audit_retention_days']
+        if retention is not None and retention != 0:
+            default_days = current.get('auditRetentionDefaultDays')
+            max_days = current.get('auditRetentionMaxDays')
+            if default_days is None or max_days is None:
+                module.fail_json(msg='audit_retention_days: the server did not report its audit '
+                                     'retention window (auditRetentionDefaultDays/auditRetentionMaxDays)')
+            if max_days <= default_days:
+                module.fail_json(
+                    msg='audit_retention_days: the server keeps audit events for {0} days and allows '
+                        'no organization override; only 0 (the server window) is accepted'.format(
+                            default_days))
+            if not default_days < retention <= max_days:
+                module.fail_json(
+                    msg='audit_retention_days must be 0 (the server window) or between {0} and {1} days, '
+                        'got {2}'.format(default_days + 1, max_days, retention))
         desired = dict((api_key, params[opt]) for opt, api_key in FIELDS)
         changes = changed_fields(current, desired, {
             'sessionMaxDurationSeconds': same_session,
             'statusPageAllowedEmbedOrigins': same_set,
         })
+        # The comparison needs auditRetentionSource from the full settings, not
+        # just the auditRetentionDays value the comparator would receive.
+        changes.pop('auditRetentionDays', None)
+        if retention is not None and not same_retention(retention, current):
+            changes['auditRetentionDays'] = retention
         if not changes:
             module.exit_json(changed=False, settings=current)
 

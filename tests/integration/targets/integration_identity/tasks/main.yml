@@ -1,0 +1,206 @@
+- name: Integration identity module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    channel_name: "{{ solidping_prefix }} discord"
+  block:
+    - name: Keep the external ids
+      ansible.builtin.set_fact:
+        ext1: "U{{ 999999 | random }}"
+        ext2: "U{{ 999999 | random }}"
+      no_log: true
+
+    - name: Create a Discord bot-mode channel
+      fclairamb.solidping.notification_channel:
+        name: "{{ channel_name }}"
+        type: discord
+        settings:
+          guild_id: "111111111111111111"
+          channel_id: "222222222222222222"
+      register: channel
+
+    - name: Read the caller's member uid
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/members"
+        method: GET
+        use_netrc: false
+        headers:
+          Authorization: Bearer {{ solidping_token }}
+      register: members
+
+    - name: Assert the caller is in the member list
+      ansible.builtin.assert:
+        that:
+          - members.json.data | selectattr('email', 'equalto', solidping_email) | list | length == 1
+
+    - name: Create the identity (check mode)
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel.notification_channel.uid }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext1 }}"
+        display_name: acme admin
+      check_mode: true
+      register: r
+
+    - name: Create the identity
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel.notification_channel.uid }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext1 }}"
+        display_name: acme admin
+      register: r2
+
+    - name: Create it again
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel.notification_channel.uid }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext1 }}"
+        display_name: acme admin
+      register: r3
+
+    - name: Assert the creation is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.integration_identity.externalId == ext1
+          - r.integration_identity.displayName == 'acme admin'
+          - r2 is changed
+          - r2.integration_identity.status == 'matched'
+          - r2.integration_identity.source == 'manual'
+          - r2.integration_identity.externalId == ext1
+          - r2.integration_identity.displayName == 'acme admin'
+          - r3 is not changed
+
+    - name: Update the external id and the display name (check mode)
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext2 }}"
+        display_name: on-call admin
+      check_mode: true
+      register: r
+
+    - name: Update the external id and the display name
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext2 }}"
+        display_name: on-call admin
+      register: r2
+
+    - name: Update again
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext2 }}"
+        display_name: on-call admin
+      register: r3
+
+    - name: Assert the update is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.integration_identity.externalId == ext2
+          - r2 is changed
+          - r2.integration_identity.externalId == ext2
+          - r2.integration_identity.displayName == 'on-call admin'
+          - r3 is not changed
+
+    - name: Clear the display name
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext2 }}"
+        display_name: ""
+      register: r
+
+    - name: Clear it again
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        external_id: "{{ ext2 }}"
+        display_name: ""
+      register: r2
+
+    - name: Assert the display name is cleared
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.integration_identity.externalId == ext2
+          - r.integration_identity.displayName is not defined
+          - r2 is not changed
+
+    - name: Read every identity
+      fclairamb.solidping.integration_identity_info:
+        integration: "{{ channel_name }}"
+      register: r
+
+    - name: Assert it reads back
+      ansible.builtin.assert:
+        that:
+          - r.integration_identities | length >= 1
+          - r.integration_identities | selectattr('email', 'equalto', solidping_email)
+            | map(attribute='externalId') | first == ext2
+
+    - name: Read the member's identity
+      fclairamb.solidping.integration_identity_info:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+      register: r
+
+    - name: Assert the member is mapped
+      ansible.builtin.assert:
+        that:
+          - r.integration_identities | length == 1
+          - r.integration_identities[0].status == 'matched'
+          - r.integration_identities[0].externalId == ext2
+
+    - name: Remove the mapping (check mode)
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        state: absent
+      check_mode: true
+      register: r
+
+    - name: Remove the mapping
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        state: absent
+      register: r2
+
+    - name: Remove it again
+      fclairamb.solidping.integration_identity:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+        state: absent
+      register: r3
+
+    - name: Assert the removal is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r2 is changed
+          - r2.integration_identity == {}
+          - r3 is not changed
+
+    - name: Read the identities after the removal
+      fclairamb.solidping.integration_identity_info:
+        integration: "{{ channel_name }}"
+        user: "{{ solidping_email }}"
+      register: r
+
+    - name: Assert the member is no longer mapped
+      ansible.builtin.assert:
+        that:
+          - r.integration_identities[0].status == 'notFound'
+  always:
+    - name: Remove the Discord channel
+      fclairamb.solidping.notification_channel:
+        name: "{{ channel_name }}"
+        state: absent
+      ignore_errors: true

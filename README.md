@@ -11,11 +11,16 @@ parameters and private regions.
 
 | Module | Manages |
 |---|---|
-| `check` / `check_info` | Monitoring checks (HTTP, TCP, DNS, ICMP, SSL, heartbeat, ...), their dependencies and notification routing |
+| `api_token` / `api_token_info` | Personal access tokens (PATs) of the account |
+| `agent_token` / `agent_token_info` | MCP tokens of AI agent (A2A) integration channels |
+| `check` / `check_info` | Monitoring checks (HTTP, TCP, DNS, ICMP, SSL, heartbeat, ...), their dependencies and notification routing, created from templates |
 | `check_group` / `check_group_info` | Check groups |
+| `check_template` / `check_template_info` | Check templates checks are created from, and the shared templates of the instance |
 | `notification_channel` / `notification_channel_info` | Webhook, Slack, email, Telegram, ... channels |
 | `status_page` / `status_page_info` | Status pages |
 | `status_page_section` / `status_page_section_info` | Sections of a page and the components they show |
+| `status_page_endpoint_subscriber` / `status_page_endpoint_subscriber_info` | Webhook and Slack deliveries subscribed to a page (and its email subscribers) |
+| `status_page_kiosk_token` | Kiosk (TV mode) token of a page |
 | `status_update` / `status_update_info` | Status page updates and incident timeline posts |
 | `maintenance_window` / `maintenance_window_info` | Planned maintenance |
 | `escalation_policy` / `escalation_policy_info` | Escalation policies |
@@ -25,11 +30,20 @@ parameters and private regions.
 | `report_schedule` / `report_schedule_info` | Scheduled availability reports |
 | `severity` / `severity_info` | Incident severities |
 | `team` / `team_info` | Teams, their members and entity links |
+| `member` / `member_info` | Members of the organization (users and their roles) |
+| `invitation` / `invitation_info` | Invitations to join the organization |
+| `integration_identity` / `integration_identity_info` | Identity of a member on an integration (Slack user id, ...) |
 | `event_feed` / `event_feed_info` | Event feeds (Atom) |
+| `knowledge` / `knowledge_info` | Knowledge entries: the context of a scope, notes and runbooks |
 | `org_parameter` / `org_parameter_info` | Organization parameters (`${param:key}`) |
 | `org_settings` | Settings of the organization (two-factor requirement, session length, default escalation policy, ...) |
+| `org_profile` | Profile of the organization (display name and logo) |
 | `org_default_regions` | Regions a check created without regions runs from |
 | `private_region` / `private_region_info` | Private agent regions |
+| `system_parameter` / `system_parameter_info` | System parameters of the instance (`${param:key}`, super admin) |
+| `system_regions` | Cloud regions of the instance and the defaults for new checks (super admin) |
+| `private_region_key` | Shared region key of a private region |
+| `agent_enrollment_token` | One-shot agent enrollment tokens |
 
 The modules mirror the resources of the [Terraform provider](https://github.com/solidping/terraform-provider-solidping).
 

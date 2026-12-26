@@ -1,0 +1,272 @@
+- name: Private region key and agent enrollment token modules
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    slug: "{{ solidping_prefix }}-reg"
+  block:
+    - name: Create the private region
+      fclairamb.solidping.private_region:
+        slug: "{{ slug }}"
+      register: region
+
+    - name: Assert the region was created
+      ansible.builtin.assert:
+        that:
+          - region is changed
+          - region.private_region.slug == slug
+
+    # --- agent_enrollment_token ---
+
+    - name: Try to ensure a token without uid or mint (must fail with guidance)
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+      register: no_mint
+      ignore_errors: true
+
+    - name: Assert the anti-footgun message
+      ansible.builtin.assert:
+        that:
+          - no_mint is failed
+          - "'mint: true' in no_mint.msg"
+          - "'uid' in no_mint.msg"
+
+    - name: Mint (check mode)
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+        mint: true
+      check_mode: true
+      register: checked
+
+    - name: Assert the check-mode mint predicted a change
+      ansible.builtin.assert:
+        that:
+          - checked is changed
+          - checked.agent_enrollment_token.region == '@' ~ slug
+          - checked.agent_enrollment_token.uid is none
+
+    - name: Mint a one-shot token
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+        expires_in: 1h
+        mint: true
+      no_log: true
+      register: minted
+
+    - name: Assert the mint
+      ansible.builtin.assert:
+        that:
+          - minted is changed
+          - minted.agent_enrollment_token.uid is defined
+          - minted.agent_enrollment_token.token is match('^spe_')
+          - minted.agent_enrollment_token.region == '@' ~ slug
+          - minted.agent_enrollment_token.expires_at is defined
+
+    - name: Ensure the minted token by uid
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+        uid: "{{ minted.agent_enrollment_token.uid }}"
+      register: ensured
+
+    - name: Assert ensuring is unchanged
+      ansible.builtin.assert:
+        that:
+          - ensured is not changed
+          - ensured.agent_enrollment_token.uid == minted.agent_enrollment_token.uid
+          - ensured.agent_enrollment_token.token is not defined
+          - ensured.agent_enrollment_token.status == 'pending'
+
+    - name: Minting again with mint (check mode)
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+        mint: true
+      check_mode: true
+      register: checked2
+
+    - name: Assert the second mint still predicts a change (one-shot semantics)
+      ansible.builtin.assert:
+        that:
+          - checked2 is changed
+
+    - name: Try to ensure an unknown token uid (must fail with guidance)
+      fclairamb.solidping.agent_enrollment_token:
+        region: "{{ slug }}"
+        uid: 00000000-0000-0000-0000-00000000000a
+      register: unknown
+      ignore_errors: true
+
+    - name: Assert the missing-token message
+      ansible.builtin.assert:
+        that:
+          - unknown is failed
+          - "'mint: true' in unknown.msg"
+
+    - name: Revoke the token by uid
+      fclairamb.solidping.agent_enrollment_token:
+        uid: "{{ minted.agent_enrollment_token.uid }}"
+        state: absent
+      register: revoked
+
+    - name: Assert the revoke
+      ansible.builtin.assert:
+        that:
+          - revoked is changed
+          - revoked.agent_enrollment_token == {}
+
+    - name: Revoke it again (idempotent)
+      fclairamb.solidping.agent_enrollment_token:
+        uid: "{{ minted.agent_enrollment_token.uid }}"
+        state: absent
+      register: revoked2
+
+    - name: Assert the revoke is idempotent
+      ansible.builtin.assert:
+        that:
+          - revoked2 is not changed
+
+    # --- private_region_key ---
+
+    - name: Set the region key (check mode)
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_1 }}"
+      check_mode: true
+      register: checked_key
+
+    - name: Assert the check-mode key
+      ansible.builtin.assert:
+        that:
+          - checked_key is changed
+          - checked_key.private_region_key.recipient == region_key_recipient_1
+          - checked_key.private_region_key.keyMode == 'shared'
+
+    - name: Set the region key
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_1 }}"
+      register: key
+
+    - name: Assert the key was registered
+      ansible.builtin.assert:
+        that:
+          - key is changed
+          - key.private_region_key.recipient == region_key_recipient_1
+          - key.private_region_key.fingerprint is defined
+          - key.private_region_key.keyMode == 'shared'
+          - key.private_region_key.createdAt is defined
+
+    - name: Set the region key again
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_1 }}"
+      register: key2
+
+    - name: Assert the key is idempotent
+      ansible.builtin.assert:
+        that:
+          - key2 is not changed
+          - key2.private_region_key.fingerprint == key.private_region_key.fingerprint
+
+    - name: Rotate to a second recipient (check mode)
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_2 }}"
+      check_mode: true
+      register: checked_rot
+
+    - name: Assert the rotation predicts the new recipient
+      ansible.builtin.assert:
+        that:
+          - checked_rot is changed
+          - checked_rot.private_region_key.recipient == region_key_recipient_2
+
+    - name: Rotate to a second recipient
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_2 }}"
+      register: rotated
+
+    - name: Assert the rotation changed the fingerprint
+      ansible.builtin.assert:
+        that:
+          - rotated is changed
+          - rotated.private_region_key.recipient == region_key_recipient_2
+          - rotated.private_region_key.fingerprint != key.private_region_key.fingerprint
+
+    - name: Rotate with force (idempotent on the same recipient)
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        recipient: "{{ region_key_recipient_2 }}"
+        force: true
+      register: rotated2
+
+    - name: Assert force does not rewrite the same key
+      ansible.builtin.assert:
+        that:
+          - rotated2 is not changed
+
+    - name: Remove the region key (check mode)
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        state: absent
+      check_mode: true
+      register: checked_del
+
+    - name: Assert the check-mode removal
+      ansible.builtin.assert:
+        that:
+          - checked_del is changed
+
+    - name: Remove the region key
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        state: absent
+      register: deleted
+
+    - name: Assert the removal
+      ansible.builtin.assert:
+        that:
+          - deleted is changed
+          - deleted.private_region_key.keyMode == 'perAgent'
+          - deleted.private_region_key.recipient is none
+
+    - name: Remove the region key again
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        state: absent
+      register: deleted2
+
+    - name: Assert the removal is idempotent
+      ansible.builtin.assert:
+        that:
+          - deleted2 is not changed
+
+  always:
+    - name: List the leftover enrollment tokens
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/agent-enrollment-tokens"
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+        return_content: true
+      register: leftover
+
+    - name: Cancel the leftover tokens of this region
+      fclairamb.solidping.agent_enrollment_token:
+        uid: "{{ item.uid }}"
+        state: absent
+      loop: "{{ (leftover.json.data | default([])) | selectattr('region', 'eq', '@' ~ slug) | list }}"
+      ignore_errors: true
+
+    - name: Remove the region key (cleanup)
+      fclairamb.solidping.private_region_key:
+        region: "{{ slug }}"
+        state: absent
+      ignore_errors: true
+
+    - name: Remove the region
+      fclairamb.solidping.private_region:
+        slug: "{{ slug }}"
+        state: absent
+      ignore_errors: true

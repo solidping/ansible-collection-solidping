@@ -105,8 +105,11 @@ class SolidPingAPI(object):
         parts = [quote(str(s), safe='') for s in segments]
         return '/api/v1/orgs/{0}/{1}'.format(quote(self.org, safe=''), '/'.join(parts))
 
-    def request(self, method, path, body=None, query=None):
+    def request(self, method, path, body=None, query=None, data=None, content_type=None):
         """Send a request. Returns the decoded JSON (None for an empty body).
+
+        Pass `data` (raw bytes) with `content_type` instead of a JSON `body` for
+        the few endpoints that take another format (the multipart logo upload).
 
         Raises SolidPingError on a transport failure or an HTTP status >= 400.
         """
@@ -119,8 +122,9 @@ class SolidPingAPI(object):
             'Authorization': 'Bearer ' + self.token,
             'User-Agent': 'ansible-fclairamb.solidping',
         }
-        data = None
-        if body is not None:
+        if data is not None:
+            headers['Content-Type'] = content_type
+        elif body is not None:
             data = json.dumps(body)
             headers['Content-Type'] = 'application/json'
 
@@ -152,6 +156,23 @@ class SolidPingAPI(object):
             return json.loads(raw)
         except ValueError:
             raise SolidPingError('{0} {1}: the answer is not JSON'.format(method, path), status=status, body=raw)
+
+    def fetch_bytes(self, path):
+        """GET a path and return the raw bytes, None on any failure.
+
+        Used for public assets (no auth), where a failure means "cannot read it
+        back", not an error of the module.
+        """
+        try:
+            resp, info = fetch_url(
+                self.module, self.base_url + path,
+                headers={'User-Agent': 'ansible-fclairamb.solidping'},
+                method='GET', timeout=self.timeout, use_netrc=False)
+            if resp is None or info.get('status', -1) >= 400:
+                return None
+            return resp.read()
+        except Exception:
+            return None
 
     def get_or_none(self, path):
         """GET a resource, None when it does not exist (404)."""

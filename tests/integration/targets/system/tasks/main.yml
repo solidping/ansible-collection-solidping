@@ -1,0 +1,395 @@
+- name: System parameter and region modules
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    plain_key: "{{ solidping_prefix }}-plain"
+    secret_key: "{{ solidping_prefix }}-secret"
+    region_slug: "{{ solidping_prefix }}-region"
+    region_name: "Probe region"
+    region_emoji: "🧪"
+  block:
+    ###############################################################
+    # system_parameter
+    ###############################################################
+    - name: Create the plain system parameter (check mode)
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        value: first-plain-value
+        secret: false
+      check_mode: true
+      register: r
+
+    - name: Assert the plain system parameter would be created
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_parameter.key is defined
+          - r.system_parameter.value is defined
+          - r.system_parameter.secret == false
+
+    - name: Check that the check mode did not create it
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/parameters/{{ plain_key }}"
+        method: GET
+        status_code: 404
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Create the plain system parameter
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        value: first-plain-value
+        secret: false
+      register: r
+
+    - name: Assert the plain system parameter was created
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Read it back from the server
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/parameters/{{ plain_key }}"
+        method: GET
+        status_code: 200
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Assert the plain value was stored as a plain string
+      ansible.builtin.assert:
+        that:
+          - r.json.value == 'first-plain-value'
+          - r.json.secret == false
+
+    - name: Create the plain system parameter again
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        value: first-plain-value
+        secret: false
+      register: r2
+
+    - name: Assert the plain system parameter creation is idempotent
+      ansible.builtin.assert:
+        that: [r2 is not changed]
+
+    - name: Update the plain system parameter
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        value: second-plain-value
+      register: r
+
+    - name: Assert the plain system parameter was updated
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Read it back from the server
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/parameters/{{ plain_key }}"
+        method: GET
+        status_code: 200
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Assert the updated value was stored
+      ansible.builtin.assert:
+        that: [r.json.value == 'second-plain-value']
+
+    - name: Update the plain system parameter again
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        value: second-plain-value
+      register: r2
+
+    - name: Assert the plain system parameter update is idempotent
+      ansible.builtin.assert:
+        that: [r2 is not changed]
+
+    - name: Create the secret system parameter (check mode)
+      fclairamb.solidping.system_parameter:
+        key: "{{ secret_key }}"
+        value: first-secret-value
+        secret: true
+      check_mode: true
+      register: r
+
+    - name: Assert the secret system parameter would be created
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_parameter.value == '******'
+          - r.system_parameter.secret
+          - r.diff.after.value == '******'
+
+    - name: Create the secret system parameter
+      fclairamb.solidping.system_parameter:
+        key: "{{ secret_key }}"
+        value: first-secret-value
+        secret: true
+      register: r
+
+    - name: Assert the secret system parameter answers the mask
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_parameter.value == '******'
+          - r.system_parameter.secret
+
+    - name: Read it back from the server
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/parameters/{{ secret_key }}"
+        method: GET
+        status_code: 200
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Assert the server masks the secret value
+      ansible.builtin.assert:
+        that:
+          - r.json.value == '******'
+          - r.json.secret == true
+
+    - name: Create the secret system parameter again
+      fclairamb.solidping.system_parameter:
+        key: "{{ secret_key }}"
+        value: first-secret-value
+        secret: true
+      register: r2
+
+    - name: Assert the secret system parameter creation is idempotent
+      ansible.builtin.assert:
+        that: [r2 is not changed]
+
+    - name: Rotate the secret system parameter
+      fclairamb.solidping.system_parameter:
+        key: "{{ secret_key }}"
+        value: second-secret-value
+        secret: true
+        value_update: always
+      register: r
+
+    - name: Assert the rotation changed the parameter
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.warnings is defined
+          - r.warnings | length > 0
+
+    - name: Send a value with value_update=on_create (no rotation)
+      fclairamb.solidping.system_parameter:
+        key: "{{ secret_key }}"
+        value: ignored-secret-value
+        secret: true
+      register: r
+
+    - name: Assert the value was not sent again
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Read all the system parameters
+      fclairamb.solidping.system_parameter_info:
+      register: r
+
+    - name: Assert the created parameters are listed
+      ansible.builtin.assert:
+        that:
+          - r.system_parameters | selectattr('key', 'equalto', plain_key) | list | length == 1
+          - r.system_parameters | selectattr('key', 'equalto', secret_key) | list | length == 1
+          - (r.system_parameters | selectattr('key', 'equalto', secret_key) | list | first).value == '******'
+
+    - name: Read the plain system parameter
+      fclairamb.solidping.system_parameter_info:
+        key: "{{ plain_key }}"
+      register: r
+
+    - name: Assert the plain parameter is readable
+      ansible.builtin.assert:
+        that: [r.system_parameters | length == 1]
+
+    - name: Read a missing system parameter
+      fclairamb.solidping.system_parameter_info:
+        key: "{{ solidping_prefix }}-missing"
+      register: r
+
+    - name: Assert the missing parameter is not returned
+      ansible.builtin.assert:
+        that: [r.system_parameters | length == 0]
+
+    - name: Delete the plain system parameter
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        state: absent
+      register: r
+
+    - name: Assert the deletion changed with a warning
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.warnings is defined
+          - r.warnings | length > 0
+
+    - name: Check that it is gone from the server
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/parameters/{{ plain_key }}"
+        method: GET
+        status_code: 404
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Delete the plain system parameter again
+      fclairamb.solidping.system_parameter:
+        key: "{{ plain_key }}"
+        state: absent
+      register: r2
+
+    - name: Assert the deletion is idempotent
+      ansible.builtin.assert:
+        that:
+          - r2 is not changed
+          - r2.system_parameter == {}
+
+    ###############################################################
+    # system_regions
+    ###############################################################
+    - name: Read the original region configuration
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/regions"
+        method: GET
+        status_code: 200
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: original_regions
+
+    - name: Remember the original configuration
+      ansible.builtin.set_fact:
+        original_regions_config: "{{ original_regions.json }}"
+
+    - name: Start the slug-only list of the original regions
+      ansible.builtin.set_fact:
+        original_region_slugs: []
+
+    - name: Remember the slug-only list of the original regions
+      ansible.builtin.set_fact:
+        original_region_slugs: "{{ original_region_slugs + [{'slug': item}] }}"
+      loop: "{{ original_regions_config.regions | map(attribute='slug') | list }}"
+
+    - name: Add a region and make it a default one (check mode)
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions + [{'slug': region_slug, 'name': region_name, 'emoji': region_emoji}] }}"
+        default_regions: "{{ original_regions_config.defaultRegions + [region_slug] }}"
+      check_mode: true
+      register: r
+
+    - name: Assert the region configuration would change
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_regions.regions | selectattr('slug', 'equalto', region_slug) | list | length == 1
+          - region_slug in r.system_regions.defaultRegions
+
+    - name: Check that the check mode did not write it
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/system/regions"
+        method: GET
+        status_code: 200
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+      register: r
+
+    - name: Assert the region list is untouched
+      ansible.builtin.assert:
+        that:
+          - r.json.regions | selectattr('slug', 'equalto', region_slug) | list | length == 0
+          - region_slug not in r.json.defaultRegions
+
+    - name: Add a region and make it a default one
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions + [{'slug': region_slug, 'name': region_name, 'emoji': region_emoji}] }}"
+        default_regions: "{{ original_regions_config.defaultRegions + [region_slug] }}"
+      register: r
+
+    - name: Assert the region configuration was written
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_regions.regions | selectattr('slug', 'equalto', region_slug) | list | length == 1
+          - region_slug in r.system_regions.defaultRegions
+          - r.system_regions.managedByEnv == false
+
+    - name: Write the same region configuration again
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions + [{'slug': region_slug, 'name': region_name, 'emoji': region_emoji}] }}"
+        default_regions: "{{ original_regions_config.defaultRegions + [region_slug] }}"
+      register: r2
+
+    - name: Assert the region configuration write is idempotent
+      ansible.builtin.assert:
+        that: [r2 is not changed]
+
+    - name: Rename the region
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions + [{'slug': region_slug, 'name': 'Probe renamed', 'emoji': region_emoji}] }}"
+        default_regions: "{{ original_regions_config.defaultRegions + [region_slug] }}"
+      register: r
+
+    - name: Assert the region was renamed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - (r.system_regions.regions | selectattr('slug', 'equalto', region_slug) | list | first).name == 'Probe renamed'
+
+    - name: Omit the name and the emoji of every region (they are kept)
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_region_slugs + [{'slug': region_slug}] }}"
+        default_regions: "{{ original_regions_config.defaultRegions + [region_slug] }}"
+      register: r
+
+    - name: Assert the stored name and emoji were kept
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Remove the region and restore the original configuration
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions }}"
+        default_regions: "{{ original_regions_config.defaultRegions }}"
+      register: r
+
+    - name: Assert the original configuration was restored
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.system_regions.defaultRegions == original_regions_config.defaultRegions
+          - r.system_regions.regions | selectattr('slug', 'equalto', region_slug) | list | length == 0
+
+    - name: Restore the original configuration again
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions }}"
+        default_regions: "{{ original_regions_config.defaultRegions }}"
+      register: r2
+
+    - name: Assert the restore is idempotent
+      ansible.builtin.assert:
+        that: [r2 is not changed]
+
+  always:
+    - name: Delete the created system parameters
+      fclairamb.solidping.system_parameter:
+        key: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ plain_key }}"
+        - "{{ secret_key }}"
+      ignore_errors: true
+
+    - name: Restore the original region configuration
+      fclairamb.solidping.system_regions:
+        regions: "{{ original_regions_config.regions }}"
+        default_regions: "{{ original_regions_config.defaultRegions }}"
+      when: original_regions_config is defined
+      ignore_errors: true

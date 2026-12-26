@@ -1,0 +1,200 @@
+- name: API token module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    name: "{{ solidping_prefix }}-ci-token"
+    spec: &spec
+      name: "{{ solidping_prefix }}-ci-token"
+    scoped_spec: &scoped_spec
+      name: "{{ solidping_prefix }}-ci-token"
+      scopes: [mcp:read]
+    widened_spec: &widened_spec
+      name: "{{ solidping_prefix }}-ci-token"
+      scopes: [mcp:read, knowledge:write]
+  block:
+    # The tokens of a previous run (of this or another target, on the same shared server) whose
+    # name is scoped by the prefix would break the by-name lookup (names are not unique): free
+    # them first.
+    - name: List the tokens of the account
+      fclairamb.solidping.api_token_info:
+      register: tokens
+
+    - name: Free the tokens left over by interrupted runs
+      fclairamb.solidping.api_token:
+        uid: "{{ item.uid }}"
+        name: "{{ item.name }}"
+        state: absent
+      loop: "{{ tokens.api_tokens | selectattr('name', 'defined') | selectattr('name', 'match', '^it-') | list }}"
+
+    - name: Create (check mode)
+      fclairamb.solidping.api_token: *spec
+      check_mode: true
+      register: r
+    - name: Assert a creation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.api_token.token is none
+    - name: Nothing was created in check mode
+      fclairamb.solidping.api_token_info:
+        name: "{{ name }}"
+      register: r
+    - name: Assert nothing was created
+      ansible.builtin.assert:
+        that: [r.api_tokens | length == 0]
+
+    - name: Create
+      fclairamb.solidping.api_token: *spec
+      register: r
+      no_log: true
+    - name: Assert it was created, with the value shown once
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.api_token.name == name
+          - r.api_token.token is match('^pat_')
+          - r.api_token.uid is string
+      no_log: true
+
+    - name: Keep the uid
+      ansible.builtin.set_fact:
+        created_uid: "{{ r.api_token.uid }}"
+      no_log: true
+
+    - name: Create again
+      fclairamb.solidping.api_token: *spec
+      register: r
+      no_log: true
+    - name: Assert it is idempotent and the value is not read back
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.api_token.token is none
+          - r.api_token.uid == created_uid
+
+    - name: Add a scope (check mode)
+      fclairamb.solidping.api_token: *scoped_spec
+      check_mode: true
+      diff: true
+      register: r
+    - name: Assert a replacement is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.api_token.uid == created_uid
+          - r.api_token.scopes == ['mcp:read']
+          - r.api_token.token is none
+
+    - name: Add a scope (immutable, the token is replaced)
+      fclairamb.solidping.api_token: *scoped_spec
+      register: r
+      no_log: true
+      # result carries the new token value
+    - name: Assert the token was replaced, with a new uid and a new value
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.api_token.uid != created_uid
+          - r.api_token.scopes == ['mcp:read']
+          - r.api_token.token is match('^pat_')
+      no_log: true
+    - name: Keep the new uid
+      ansible.builtin.set_fact:
+        created_uid: "{{ r.api_token.uid }}"
+      no_log: true
+
+    - name: Widen the scopes
+      fclairamb.solidping.api_token: *widened_spec
+      register: r
+      no_log: true
+    - name: Assert the token was replaced again
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.api_token.uid != created_uid
+          - r.api_token.scopes | sort == ['knowledge:write', 'mcp:read']
+      no_log: true
+    - name: Keep the new uid
+      ansible.builtin.set_fact:
+        created_uid: "{{ r.api_token.uid }}"
+      no_log: true
+
+    - name: The old uid is gone, the current token is listed
+      fclairamb.solidping.api_token_info:
+        name: "{{ name }}"
+      register: r
+    - name: Assert only the current token was returned
+      ansible.builtin.assert:
+        that:
+          - r.api_tokens | length == 1
+          - r.api_tokens[0].uid == created_uid
+          - r.api_tokens[0].type == 'pat'
+          - r.api_tokens[0].scopes | sort == ['knowledge:write', 'mcp:read']
+          - "'token' not in r.api_tokens[0]"
+
+    - name: Read the token by uid
+      fclairamb.solidping.api_token_info:
+        uid: "{{ created_uid }}"
+      register: r
+    - name: Assert one token was returned
+      ansible.builtin.assert:
+        that:
+          - r.api_tokens | length == 1
+          - r.api_tokens[0].name == name
+
+    - name: Read an unknown token
+      fclairamb.solidping.api_token_info:
+        name: "{{ solidping_prefix }}-no-such-token"
+      register: r
+    - name: Assert an empty list was returned
+      ansible.builtin.assert:
+        that: [r.api_tokens | length == 0]
+
+    - name: Revoke (check mode)
+      fclairamb.solidping.api_token:
+        uid: "{{ created_uid }}"
+        name: "{{ name }}"
+        state: absent
+      check_mode: true
+      register: r
+    - name: Assert a revoke is predicted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Revoke
+      fclairamb.solidping.api_token:
+        uid: "{{ created_uid }}"
+        name: "{{ name }}"
+        state: absent
+      register: r
+    - name: Assert it was revoked
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Revoke again
+      fclairamb.solidping.api_token:
+        uid: "{{ created_uid }}"
+        name: "{{ name }}"
+        state: absent
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Read the revoked token
+      fclairamb.solidping.api_token_info:
+        name: "{{ name }}"
+      register: r
+    - name: Assert it is gone
+      ansible.builtin.assert:
+        that: [r.api_tokens | length == 0]
+
+  always:
+    - name: Clean up the token by name (the uid may be unknown on failure)
+      fclairamb.solidping.api_token:
+        name: "{{ name }}"
+        state: absent
+      ignore_errors: true

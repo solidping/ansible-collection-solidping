@@ -49,12 +49,16 @@ options:
   type:
     description:
       - Check type, for example V(http), V(tcp), V(icmp), V(dns), V(ssl), V(heartbeat) or V(domain).
-      - Required to create a check. It cannot change afterwards, delete the check and create it again.
+      - Required to create a check, unless it is created from a template (O(template) or
+        O(template_document)) - the type then comes from the template. It cannot change afterwards,
+        delete the check and create it again.
     type: str
   config:
     description:
       - Type-specific configuration, for example the C(url) of an V(http) check.
-      - Required to create a check.
+      - Required to create a check, unless it is created from a template - the config is then merged
+        over the template's (objects key by key, scalars and arrays replaced), so only what differs
+        goes here.
     type: dict
   config_sensitive:
     description:
@@ -218,6 +222,44 @@ options:
     type: list
     elements: str
     version_added: 0.2.0
+  template:
+    description:
+      - Create the check from a check template (see M(fclairamb.solidping.check_template)) -
+        C(<org>/<slug>) of a template of this instance (the type, the period and the config of the
+        template are the base of the check; O(config) merges over the template's), or the https URL of
+        a template document served by another instance - a URL needs O(template_document) and
+        O(template_hash).
+      - Conflicts with O(type) at creation (the type comes from the template). Changing it replaces the
+        check (delete it and create it again from the template). On an existing check, a O(template)
+        that does not match what the check was made from replaces it too.
+    type: str
+    version_added: 0.3.0
+  template_document:
+    description:
+      - The template document to create the check from, as returned by
+        M(fclairamb.solidping.check_template_info) for a template of another instance. Needs
+        O(template_hash), which the server verifies against the document it receives.
+      - Conflicts with a O(template) reference written as C(<org>/<slug>), and with O(type). Changing
+        it replaces the check.
+    type: dict
+    version_added: 0.3.0
+  template_hash:
+    description:
+      - The hash returned with the template document (the C(template.hash) of
+        M(fclairamb.solidping.check_template_info)). Required with O(template_document).
+    type: str
+    version_added: 0.3.0
+  template_linked:
+    description:
+      - Whether the check stays linked to its template - the server then updates it when the template
+        propagates. Defaults to V(true) for a template of the organization (the server default when the
+        option is omitted), V(false) otherwise.
+      - Setting it to V(false) detaches the check from the template in place - the check keeps a frozen
+        copy of the template (see C(templateSource) in the return values) and the template no longer
+        reaches it. Setting it back to V(true) after a detach is refused - there is no attach API,
+        create the check again.
+    type: bool
+    version_added: 0.3.0
 '''
 
 EXAMPLES = r'''
@@ -260,6 +302,18 @@ EXAMPLES = r'''
   fclairamb.solidping.check:
     slug: legacy-website
     state: absent
+
+- name: Create a check from a template, staying linked to it
+  fclairamb.solidping.check:
+    slug: login-staging
+    template: acme/login
+    config:
+      url: https://sso.staging.acme.com/protocol/openid-connect/auth
+
+- name: Detach a check from its template (it keeps a frozen copy)
+  fclairamb.solidping.check:
+    slug: login-staging
+    template_linked: false
 '''
 
 RETURN = r'''
@@ -286,6 +340,10 @@ check:
         description: Fails with the database
     channels:
       - 32e0f424-438d-46d0-baaa-1260e023dbba
+    templateSource:
+      kind: linked
+      ref: acme/login
+      hash: d5835b3ab086c1b5a6ec67c69413711589cc206f0c9fd949afa41cb6a01d2b4d
   contains:
     dependencies:
       description:
@@ -314,6 +372,37 @@ check:
       elements: str
       sample:
         - 32e0f424-438d-46d0-baaa-1260e023dbba
+    templateSource:
+      description:
+        - The template the check was made from, as the server wrote it. Absent on an ordinary check.
+      returned: when the check was created from a template
+      type: dict
+      sample:
+        kind: linked
+        ref: acme/login
+        hash: d5835b3ab086c1b5a6ec67c69413711589cc206f0c9fd949afa41cb6a01d2b4d
+      contains:
+        kind:
+          description:
+            - V(linked) while the template still reaches the check, V(source) once detached or created
+              unlinked.
+          type: str
+          sample: linked
+        ref:
+          description:
+            - The template, as C(<org>/<slug>) or an https URL.
+          type: str
+          sample: acme/login
+        hash:
+          description:
+            - The hash of the template's type, config and period at creation.
+          type: str
+        state:
+          description:
+            - V(upToDate) when the check's hash equals the template's current one, V(behind) otherwise,
+              V(orphan) when the template no longer exists. Only present on a read.
+          type: str
+          sample: upToDate
 '''
 
 from ansible.module_utils.basic import AnsibleModule
@@ -322,6 +411,7 @@ from ansible_collections.fclairamb.solidping.plugins.module_utils.solidping impo
     SolidPingAPI,
     SolidPingError,
     changed_fields,
+    compact,
     diff_of,
     fail_api,
     find_one,
@@ -545,6 +635,85 @@ def set_channels(module, api, check_uid, uids):
     return read_channels(api, check_uid)
 
 
+def is_template_url(ref):
+    """Whether a O(template) value is the URL of a template document of another instance."""
+    return ref.startswith('https://') or ref.startswith('http://')
+
+
+def detach_link(api, check_uid, fallback):
+    """Detach a linked check from its template. Already detached (409) reads the check back."""
+    try:
+        return api.request('DELETE', api.org_path('checks', check_uid, 'template-link'))
+    except SolidPingError as e:
+        if e.status == 409:
+            return api.get_or_none(api.org_path('checks', check_uid)) or fallback
+        raise
+
+
+def predicted_template_source(params):
+    """The templateSource a create from a template will write (no state: it comes on a read)."""
+    if params['template'] is not None:
+        kind = 'source' if params['template_linked'] is False else 'linked'
+        return dict(kind=kind, ref=params['template'])
+    document = params['template_document'] or {}
+    return dict(kind='source', ref=(document.get('template') or {}).get('ref'),
+                hash=params['template_hash'])
+
+
+def add_template_fields(body, params):
+    """Add the template identification (template ref, or document+hash) and the linked flag."""
+    if params['template'] is not None:
+        body['template'] = params['template']
+        if is_template_url(params['template']):
+            body['document'] = params['template_document']
+            body['hash'] = params['template_hash']
+    elif params['template_document'] is not None:
+        body['document'] = params['template_document']
+        body['hash'] = params['template_hash']
+    if params['template_linked'] is not None:
+        body['linked'] = params['template_linked']
+    return body
+
+
+def recreate_body(current, desired, params, secrets):
+    """The body of the from-template create that replaces a check made from another template.
+
+    The task values win; every option it does not manage keeps the value the check already had
+    (regions, placement, groups, escalation, degraded/flapping behaviour, reminders, ...). The
+    reserved template labels are left out, the server writes its own. The config is not carried
+    over: the new template supplies its own base and only the task's overrides merge over it.
+    """
+    body = dict((k, v) for k, v in desired.items() if v is not None)
+    placement_group = ('regions', 'placement', 'regionCount', 'regionPool', 'regionSpread')
+    for key, value in desired.items():
+        if key == 'config' or key in placement_group or value is not None:
+            continue
+        if current.get(key) is not None:
+            body[key] = current.get(key)
+    # The response always carries an effective `regions` list, even under automatic placement;
+    # copying both back is refused (INVALID_PLACEMENT). Preserve the placement the way the check
+    # actually ran when the task manages none of its options.
+    if all(params[opt] is None for opt in ('regions', 'placement', 'region_count',
+                                           'region_pool', 'region_spread')):
+        placement = current.get('placement') or 'auto'
+        body['placement'] = placement
+        if placement == 'pinned':
+            if current.get('regions'):
+                body['regions'] = current.get('regions')
+        elif current.get('regionCount') is not None:
+            body['regionCount'] = current.get('regionCount')
+        if current.get('regionPool') is not None:
+            body['regionPool'] = current.get('regionPool')
+        if current.get('regionSpread') is not None:
+            body['regionSpread'] = current.get('regionSpread')
+    if params['config'] is not None or secrets:
+        body['config'] = dict(params['config'] or {}, **secrets)
+    labels = params['labels'] if params['labels'] is not None else dict(current.get('labels') or {})
+    body['labels'] = dict((k, v) for k, v in labels.items() if not k.startswith('solidping-template'))
+    add_template_fields(body, params)
+    return compact(body)
+
+
 def main():
     argument_spec = dict(
         state=dict(type='str', default='present', choices=['present', 'absent']),
@@ -580,6 +749,10 @@ def main():
         traceroute_on_failure=dict(type='str', choices=['inherit', 'on', 'off']),
         dependencies=dict(type='list', elements='dict', no_log=False),
         channels=dict(type='list', elements='str', no_log=False),
+        template=dict(type='str'),
+        template_document=dict(type='dict'),
+        template_hash=dict(type='str'),
+        template_linked=dict(type='bool'),
     )
     argument_spec.update(solidping_argument_spec())
 
@@ -590,6 +763,22 @@ def main():
     )
     params = module.params
     api = SolidPingAPI(module)
+
+    from_template = params['template'] is not None or params['template_document'] is not None
+    if params['template_document'] is not None and params['template_hash'] is None:
+        module.fail_json(msg='`template_document` needs `template_hash` (the hash returned with the '
+                             'template document)')
+    if params['template'] is not None and params['template_document'] is not None \
+            and not is_template_url(params['template']):
+        module.fail_json(msg='`template_document` goes with a `template` URL, not with an '
+                             '`<org>/<slug>` reference')
+    if params['template'] is not None and is_template_url(params['template']) \
+            and (params['template_document'] is None or params['template_hash'] is None):
+        module.fail_json(msg='an https `template` URL needs `template_document` and '
+                             '`template_hash` (the document and hash served by the other instance)')
+    if from_template and params['type'] is not None:
+        module.fail_json(msg='`type` comes from the template: do not set `type` together with '
+                             '`template` or `template_document`')
 
     try:
         ref = params['uid'] or params['slug']
@@ -614,14 +803,29 @@ def main():
         chan_desired = desired_channels(api, params['channels'])
 
         if current is None:
-            missing = [opt for opt in ('type', 'config') if params[opt] is None]
-            if missing:
-                module.fail_json(msg='creating a check needs: {0}'.format(', '.join(missing)))
-            body = dict((k, v) for k, v in desired.items() if v is not None)
-            body['type'] = params['type']
-            body['config'] = dict(params['config'], **secrets)
-            diff = dict(before={}, after=dict(body, config=mask_secrets(body['config'], secret_keys)))
-            predicted = dict(body)
+            if from_template:
+                # The type and the base config come from the template; the task
+                # config (and the secrets) merge over it.
+                body = dict((k, v) for k, v in desired.items() if v is not None)
+                if params['config'] is not None or secrets:
+                    body['config'] = dict(params['config'] or {}, **secrets)
+                add_template_fields(body, params)
+                predicted = dict(body)
+                predicted['templateSource'] = predicted_template_source(params)
+            else:
+                missing = [opt for opt in ('type', 'config') if params[opt] is None]
+                if missing:
+                    module.fail_json(msg='creating a check needs: {0} (or create it from a template '
+                                         'with `template` or `template_document`)'.format(
+                                             ', '.join(missing)))
+                body = dict((k, v) for k, v in desired.items() if v is not None)
+                body['type'] = params['type']
+                body['config'] = dict(params['config'], **secrets)
+                predicted = dict(body)
+            after = dict(predicted)
+            if 'config' in after:
+                after['config'] = mask_secrets(after['config'], secret_keys)
+            diff = dict(before={}, after=after)
             if dep_desired is not None:
                 predicted['dependencies'] = predicted_dependencies(dep_desired)
                 diff['after']['dependencies'] = predicted_dependencies(dep_desired)
@@ -630,7 +834,8 @@ def main():
                 diff['after']['channels'] = sorted(chan_desired)
             if module.check_mode:
                 module.exit_json(changed=True, check=predicted, diff=diff)
-            created = api.request('POST', api.org_path('checks'), body)
+            created = api.request('POST', api.org_path('checks', 'from-template') if from_template
+                                  else api.org_path('checks'), body)
             result = dict(created)
             if dep_desired is not None:
                 result['dependencies'] = dependencies_of(apply_dependencies(
@@ -643,12 +848,59 @@ def main():
             module.fail_json(msg='the type of the check `{0}` is `{1}`: a check cannot change type, '
                                  'delete it and create it again'.format(current.get('slug'), current.get('type')))
 
+        template_source = current.get('templateSource')
+        if params['template'] is not None and is_template_url(params['template']):
+            # The server normalizes the ref of a URL template: compare the hash instead.
+            ref_matches = template_source is not None \
+                and template_source.get('hash') == params['template_hash']
+        elif params['template'] is not None:
+            ref_matches = template_source is not None \
+                and template_source.get('ref') == params['template']
+        else:
+            ref_matches = True
+        replacing = (
+            (params['template'] is not None and not ref_matches)
+            or (params['template_document'] is not None and
+                (template_source is None or template_source.get('hash') != params['template_hash']))
+        )
+        if replacing:
+            # The template it was made from (or its hash) changed: the check is
+            # replaced - deleted and created again from the new template.
+            body = recreate_body(current, desired, params, secrets)
+            predicted = dict(body)
+            predicted['templateSource'] = predicted_template_source(params)
+            after = dict(predicted)
+            if 'config' in after:
+                after['config'] = mask_secrets(after['config'], secret_keys)
+            diff = dict(before=current, after=after)
+            if module.check_mode:
+                module.exit_json(changed=True, check=predicted, diff=diff)
+            api.delete(api.org_path('checks', current['uid']))
+            created = api.request('POST', api.org_path('checks', 'from-template'), body)
+            result = dict(created)
+            if dep_desired is not None:
+                result['dependencies'] = dependencies_of(apply_dependencies(
+                    module, api, created['uid'], dep_desired, dependency_ops(dep_desired, [])))
+            if chan_desired is not None:
+                result['channels'] = set_channels(module, api, created['uid'], chan_desired)
+            module.exit_json(changed=True, check=result, diff=diff)
+
         changes = changed_fields(current, desired, COMPARATORS)
         if secrets and (params['secrets_update'] == 'always' or 'config' in changes):
             changes['config'] = dict(params['config'] or {}, **secrets)
         if 'config' in changes and params['config'] is None:
             # Only secrets to send: start from the server config so nothing else moves.
             changes['config'] = dict(current.get('config') or {}, **secrets)
+        if 'config' in changes and template_source:
+            # A PATCH replaces the whole config: keep the keys the template brought.
+            changes['config'] = dict(current.get('config') or {}, **changes['config'])
+
+        detach = params['template_linked'] is False and template_source is not None \
+            and template_source.get('kind') == 'linked'
+        if params['template_linked'] is True and template_source is not None \
+                and template_source.get('kind') == 'source':
+            module.fail_json(msg='the check `{0}` is not linked to its template anymore (kind `source`): '
+                                 'there is no attach API, create the check again'.format(current.get('slug')))
 
         # Tails: read the managed ones and compute their reconciliation (this
         # is also the check-mode prediction), write nothing yet.
@@ -666,7 +918,7 @@ def main():
             chan_changed = not same_set(chan_desired, chan_before)
             tail_changed = tail_changed or chan_changed
 
-        if not changes and not tail_changed:
+        if not changes and not tail_changed and not detach:
             result = dict(current)
             if dep_desired is not None:
                 result['dependencies'] = dependencies_of(deps_before)
@@ -683,6 +935,9 @@ def main():
         if chan_changed:
             diff['before']['channels'] = sorted(chan_before)
             diff['after']['channels'] = sorted(chan_desired)
+        if detach:
+            diff['before']['templateSource'] = dict(template_source)
+            diff['after']['templateSource'] = dict(template_source, kind='source')
 
         result = dict(current, **changes)
         if dep_desired is not None:
@@ -690,6 +945,8 @@ def main():
                                       else dependencies_of(deps_before))
         if chan_desired is not None:
             result['channels'] = list(chan_desired) if chan_changed else chan_before
+        if detach:
+            result['templateSource'] = dict(template_source, kind='source')
         if module.check_mode:
             module.exit_json(changed=True, check=result, diff=diff)
 
@@ -697,6 +954,8 @@ def main():
             result = api.request('PATCH', api.org_path('checks', current['uid']), changes)
         else:
             result = dict(current)
+        if detach:
+            result = detach_link(api, current['uid'], result)
         if dep_desired is not None:
             if dep_ops and any(dep_ops.values()):
                 result['dependencies'] = dependencies_of(

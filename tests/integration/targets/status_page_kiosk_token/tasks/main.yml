@@ -1,0 +1,171 @@
+- name: Status page kiosk token module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    slug: "{{ solidping_prefix }}-kiosk"
+  block:
+    - &page_spec
+      name: Create the page
+      fclairamb.solidping.status_page:
+        name: "{{ slug }}"
+        slug: "{{ slug }}"
+        visibility: private
+      register: page
+
+    - name: Mint (check mode)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+      check_mode: true
+      register: r
+    - name: Assert a mint is predicted and the token is not readable
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.token is none
+          - r.status_page_kiosk_token.has_kiosk_token
+
+    - name: Assert nothing was minted in check mode (diff mode too)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+      check_mode: true
+      diff: true
+      register: r
+    - name: Assert a mint is still predicted, with the diff
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.diff.before.hasKioskToken == false
+          - r.diff.after.hasKioskToken == true
+          - r.diff.after.token is not defined
+
+    - name: Mint
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+      register: r
+      no_log: true
+    - name: Assert the token was minted, shown once
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.token is string
+          - r.status_page_kiosk_token.token | length > 0
+          - r.status_page_kiosk_token.has_kiosk_token
+          - r.status_page_kiosk_token.status_page == page.status_page.uid
+          - r.status_page_kiosk_token.slug == slug
+
+    - name: Keep the token
+      ansible.builtin.set_fact:
+        token: "{{ r.status_page_kiosk_token.token }}"
+      no_log: true
+
+    - name: Mint again
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ page.status_page.uid }}"
+      register: r
+      no_log: true
+    - name: Assert it is idempotent and the token is not read back
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_kiosk_token.token is none
+          - r.status_page_kiosk_token.has_kiosk_token
+
+    - name: Rotate (check mode)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        rotate_token: true
+      check_mode: true
+      register: r
+    - name: Assert a rotation is predicted and nothing was rotated
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.token is none
+
+    - name: Rotate (non-idempotent by design)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        rotate_token: true
+      register: r
+      no_log: true
+    - name: Assert the token was rotated
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.token is string
+          - r.status_page_kiosk_token.token != token
+          - r.status_page_kiosk_token.has_kiosk_token
+
+    - name: Keep the rotated token
+      ansible.builtin.set_fact:
+        token: "{{ r.status_page_kiosk_token.token }}"
+      no_log: true
+
+    - name: Mint again after the rotation
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+      register: r
+      no_log: true
+    - name: Assert it is idempotent again
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_kiosk_token.token is none
+
+    - name: Revoke (check mode)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        state: absent
+      check_mode: true
+      diff: true
+      register: r
+    - name: Assert a revoke is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.has_kiosk_token == false
+          - r.diff.before.hasKioskToken == true
+          - r.diff.after.hasKioskToken == false
+
+    - name: Revoke
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        state: absent
+      register: r
+    - name: Assert it was revoked
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_kiosk_token.has_kiosk_token == false
+
+    - name: Revoke again
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        state: absent
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_kiosk_token.has_kiosk_token == false
+
+    - name: Revoke with rotate_token set (still idempotent, nothing to rotate)
+      fclairamb.solidping.status_page_kiosk_token:
+        status_page: "{{ slug }}"
+        state: absent
+        rotate_token: true
+      register: r
+    - name: Assert it is still idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+  always:
+    - name: Clean up the page
+      fclairamb.solidping.status_page:
+        slug: "{{ slug }}"
+        name: "{{ slug }}"
+        state: absent
+      ignore_errors: true
