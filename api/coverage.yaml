@@ -49,6 +49,8 @@ covered:
   status_update: [createStatusUpdate, getStatusUpdate, updateStatusUpdate, deleteStatusUpdate]
   team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink, removeTeamLink]
   team_info: [getTeam]
+  integration_identity: [setIntegrationIdentity, deleteIntegrationIdentity]
+  integration_identity_info: [listIntegrationIdentities]
 gaps:
 - note: 'Organization members and invitations: member, invitation (#35).'
   operations: [listMembers, addMember, getMember, updateMember, removeMember, listInvitations, createInvitation,
@@ -57,8 +59,6 @@ gaps:
   operations: [updateOrgProfile, uploadOrgLogo, deleteOrgLogo]
 - note: 'API tokens of the organization: an api_token module (#36).'
   operations: [listOrgTokens, createToken, revokeToken]
-- note: Link between SolidPing users and their identity in an integration (Slack user id, ...) (#37).
-  operations: [listIntegrationIdentities, setIntegrationIdentity, deleteIntegrationIdentity]
 - note: Status page subscribers, webhook endpoints included (#38).
   operations: [listStatusPageSubscribers, subscribeToStatusPage, createStatusPageEndpointSubscriber, removeStatusPageSubscriber]
 - note: Status page kiosk token (#39).

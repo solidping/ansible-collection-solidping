@@ -45,3 +45,5 @@ action_groups:
     - invitation_info
     - team
     - team_info
+    - integration_identity
+    - integration_identity_info
