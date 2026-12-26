@@ -376,6 +376,27 @@
       ansible.builtin.assert:
         that: [r is not changed]
 
+    - name: Read the template before a rename
+      fclairamb.solidping.check_info:
+        slug: "{{ slug }}"
+      register: before
+    - name: Rename the template without its definition
+      fclairamb.solidping.check_template:
+        uid: "{{ before.checks[0].uid }}"
+        slug: "{{ slug }}-renamed"
+      register: r
+      ignore_errors: true
+    - name: Read the template after the refused rename
+      fclairamb.solidping.check_info:
+        slug: "{{ slug }}"
+      register: kept
+    - name: Assert the rename is refused and the template kept
+      ansible.builtin.assert:
+        that:
+          - r is failed
+          - "'replaces the template' in r.msg"
+          - kept.checks[0].uid == before.checks[0].uid
+
     - name: Delete the template
       fclairamb.solidping.check_template:
         slug: "{{ slug }}"

@@ -324,6 +324,9 @@ def main():
 
         # Existing template: a slug or type change replaces it (delete + create).
         if any(params[opt] is not None and params[opt] != current.get(opt) for opt in ('slug', 'type')):
+            if not params['source_check'] and (params['type'] is None or params['config'] is None):
+                module.fail_json(msg='changing the slug or type replaces the template: pass `type` and '
+                                     '`config` (definition path), or `source_check`')
             if not module.check_mode:
                 api.delete(api.org_path('checks', current['uid']))
             created = create_template(module, api, params, module.check_mode)
