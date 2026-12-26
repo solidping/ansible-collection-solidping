@@ -1,0 +1,301 @@
+- name: Status page endpoint subscriber module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    page: "{{ solidping_prefix }}-sub-page"
+    hook_url: "https://acme.com/hooks/{{ solidping_prefix }}"
+    hook_url_2: "https://acme.com/hooks/beta{{ solidping_prefix }}"
+    slack_url: "https://hooks.slack.com/services/0000000/B0000000/{{ solidping_prefix }}"
+    mask_1: "https://acme.com/\u2026/{{ solidping_prefix[:4] }}\u2026"
+    mask_2: "https://acme.com/\u2026/beta\u2026"
+    mask_slack: "https://hooks.slack.com/\u2026/{{ solidping_prefix[:4] }}\u2026"
+    spec: &spec
+      status_page: "{{ page }}"
+      channel: webhook
+      endpoint_url: "{{ hook_url }}"
+  block:
+    - name: A page to subscribe to
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        name: Acme subscriber page
+      register: pg
+
+    - name: Create (check mode)
+      fclairamb.solidping.status_page_endpoint_subscriber: *spec
+      check_mode: true
+      register: r
+    - name: Assert a creation is predicted with the masked endpoint
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber.endpoint == mask_1
+
+    - name: Create
+      fclairamb.solidping.status_page_endpoint_subscriber: *spec
+      no_log: true
+      register: r
+    - name: Set the created uid
+      ansible.builtin.set_fact:
+        uid: "{{ r.status_page_endpoint_subscriber.uid }}"
+    - name: Assert the webhook was registered
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber.channel == 'webhook'
+          - r.status_page_endpoint_subscriber.endpoint == mask_1
+          - r.status_page_endpoint_subscriber.confirmed | bool
+
+    - name: Idempotent re-run
+      fclairamb.solidping.status_page_endpoint_subscriber: *spec
+      no_log: true
+      register: r
+    - name: Assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_endpoint_subscriber.uid == uid
+
+    - name: The page lists the webhook with a masked endpoint
+      fclairamb.solidping.status_page_endpoint_subscriber_info:
+        status_page: "{{ page }}"
+        channel: webhook
+      register: subs
+    - name: Assert the masked webhook is in the list
+      ansible.builtin.assert:
+        that:
+          - subs.subscribers | length == 1
+          - subs.subscribers[0].uid == uid
+          - subs.subscribers[0].endpoint == mask_1
+          - subs.subscribers[0].url is not defined
+
+    - name: Replace with a new url (check mode)
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+      check_mode: true
+      no_log: true
+      register: r
+    - name: Assert a replacement is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber.endpoint == mask_2
+
+    - name: Replace with a new url
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+      no_log: true
+      register: r
+    - name: Set the new uid
+      ansible.builtin.set_fact:
+        uid2: "{{ r.status_page_endpoint_subscriber.uid }}"
+    - name: Assert the subscriber was replaced
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - uid2 != uid
+          - r.status_page_endpoint_subscriber.endpoint == mask_2
+
+    - name: Idempotent re-run of the replaced subscriber
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        <<: *spec
+        endpoint_url: "{{ hook_url_2 }}"
+      no_log: true
+      register: r
+    - name: Assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_endpoint_subscriber.uid == uid2
+
+    - name: Switch to Slack (a channel switch identifies the subscriber to replace by uid)
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        uid: "{{ uid2 }}"
+        channel: slack
+        endpoint_url: "{{ slack_url }}"
+      no_log: true
+      register: r
+    - name: Assert the channel switch replaced the subscriber
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber.uid != uid2
+          - r.status_page_endpoint_subscriber.channel == 'slack'
+          - r.status_page_endpoint_subscriber.endpoint == mask_slack
+
+    - name: Set the Slack uid
+      ansible.builtin.set_fact:
+        uid3: "{{ r.status_page_endpoint_subscriber.uid }}"
+
+    - name: Read the Slack subscriber by uid
+      fclairamb.solidping.status_page_endpoint_subscriber_info:
+        status_page: "{{ page }}"
+        uid: "{{ uid3 }}"
+      register: subs
+    - name: Assert the info module returns the Slack subscriber
+      ansible.builtin.assert:
+        that:
+          - subs.subscribers | length == 1
+          - subs.subscribers[0].channel == 'slack'
+
+    - name: Revoke (check mode)
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        uid: "{{ uid3 }}"
+        channel: slack
+        endpoint_url: "{{ slack_url }}"
+        state: absent
+      check_mode: true
+      no_log: true
+      register: r
+    - name: Assert a removal is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+
+    - name: Revoke
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        uid: "{{ uid3 }}"
+        channel: slack
+        endpoint_url: "{{ slack_url }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert the subscriber was removed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber == {}
+
+    - name: Idempotent revoke
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        uid: "{{ uid3 }}"
+        channel: slack
+        endpoint_url: "{{ slack_url }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+
+    - name: An incident to scope a subscription to
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/incidents"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+        body_format: json
+        body:
+          title: "Acme incident {{ solidping_prefix }}"
+        status_code: 201
+      register: inc
+      no_log: true
+
+    - name: An incident-scoped webhook
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        channel: webhook
+        endpoint_url: "https://acme.com/incidents/{{ solidping_prefix }}"
+        scope: incident
+        incident_uid: "{{ inc.json.uid }}"
+      no_log: true
+      register: r
+    - name: Assert the incident-scoped webhook was created
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.status_page_endpoint_subscriber.scope == 'incident'
+          - r.status_page_endpoint_subscriber.incidentUid == inc.json.uid
+    - name: Set the incident subscriber uid
+      ansible.builtin.set_fact:
+        incident_sub_uid: "{{ r.status_page_endpoint_subscriber.uid }}"
+
+    - name: Re-run the incident-scoped webhook
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        channel: webhook
+        endpoint_url: "https://acme.com/incidents/{{ solidping_prefix }}"
+        scope: incident
+        incident_uid: "{{ inc.json.uid }}"
+      no_log: true
+      register: r
+    - name: Assert the incident-scoped re-run is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.status_page_endpoint_subscriber.uid == incident_sub_uid
+
+    - name: An incident_uid on a page-scoped subscription is refused
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        channel: webhook
+        endpoint_url: "https://acme.com/hooks/pagebad{{ solidping_prefix }}"
+        incident_uid: "{{ inc.json.uid }}"
+      no_log: true
+      register: r
+      ignore_errors: true
+    - name: Assert the page-scope incident_uid combination failed
+      ansible.builtin.assert:
+        that:
+          - r is failed
+          - "'incident_uid' in r.msg"
+
+    - name: Remove the incident-scoped webhook by channel and incident (no uid)
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        channel: webhook
+        scope: incident
+        incident_uid: "{{ inc.json.uid }}"
+        state: absent
+      no_log: true
+      register: r
+    - name: Assert the incident-scoped webhook was removed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+
+    - name: The page has no endpoint subscriber left
+      fclairamb.solidping.status_page_endpoint_subscriber_info:
+        status_page: "{{ page }}"
+        channel: webhook
+      register: subs
+    - name: Assert the list is empty
+      ansible.builtin.assert:
+        that:
+          - subs.subscribers | length == 0
+  always:
+    - name: Resolve the probe incident
+      ansible.builtin.uri:
+        url: "{{ solidping_url }}/api/v1/orgs/{{ solidping_org }}/incidents/{{ inc.json.uid }}/resolve"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ solidping_token }}"
+        body_format: json
+        body:
+          note: integration target cleanup
+        status_code: [200, 404]
+      when: inc is defined and inc.json is defined and inc.json.uid is defined
+      ignore_errors: true
+    - name: Remove any subscriber left on the page
+      fclairamb.solidping.status_page_endpoint_subscriber:
+        status_page: "{{ page }}"
+        channel: "{{ item }}"
+        endpoint_url: "{{ hook_url }}"
+        state: absent
+      no_log: true
+      loop: [webhook, slack]
+      ignore_errors: true
+    - name: Remove the page
+      fclairamb.solidping.status_page:
+        slug: "{{ page }}"
+        state: absent
+      ignore_errors: true

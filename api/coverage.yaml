@@ -46,6 +46,9 @@ covered:
   status_page_section: [listStatusPageSections, createStatusPageSection, getStatusPageSection, updateStatusPageSection,
     deleteStatusPageSection, listStatusPageResources, createStatusPageResource, updateStatusPageResource,
     deleteStatusPageResource, reorderStatusPageResources]
+  status_page_endpoint_subscriber: [listStatusPageSubscribers, createStatusPageEndpointSubscriber,
+    removeStatusPageSubscriber]
+  status_page_endpoint_subscriber_info: [listStatusPageSubscribers]
   status_update: [createStatusUpdate, getStatusUpdate, updateStatusUpdate, deleteStatusUpdate]
   team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink, removeTeamLink]
   team_info: [getTeam]
@@ -61,6 +64,8 @@ gaps:
   operations: [listOrgTokens, createToken, revokeToken]
 - note: Status page subscribers, webhook endpoints included (#38).
   operations: [listStatusPageSubscribers, subscribeToStatusPage, createStatusPageEndpointSubscriber, removeStatusPageSubscriber]
+- note: Link between SolidPing users and their identity in an integration (Slack user id, ...) (#37).
+  operations: [listIntegrationIdentities, setIntegrationIdentity, deleteIntegrationIdentity]
 - note: Status page kiosk token (#39).
   operations: [generateStatusPageKioskToken, revokeStatusPageKioskToken]
 - note: 'Server-wide settings of a self-hosted instance (super admin): system parameters and regions (#40).'
@@ -89,6 +94,8 @@ skipped:
     checkTestRun, cloneCheck, diffCheckVersion, getCheckRun, getCheckStats, getCheckVersion, listCheckCrawlReports,
     listCheckScreenshots, listCheckVersions, listVendorStatusComponents, rejectCheckVersion, resetCheckHistory,
     restoreCheckVersion, rotateHeartbeatToken, runCheckNow, validateCheck]
+- reason: Public visitor email self-subscription (double opt-in), not operator configuration.
+  operations: [subscribeToStatusPage]
 - reason: One-off actions and runtime views of other objects.
   operations: [addMemberContact, completeAccessReview, findTelegramChats, getAccessReview, getSloBurndown, getSloHistory,
     getSloStatus, listMemberCoverage, orgEventFeed, previewOncallSchedule, resolveA2AAgentCard, rotateChannelSecret,
@@ -225,6 +232,11 @@ fields:
       checkGroupUid: check_group
     skip:
       uids: The order of the resources follows the resources list.
+  status_page_endpoint_subscriber:
+    rename:
+      incidentUid: incident_uid
+      signingSecret: signing_secret
+      url: endpoint_url
   status_update:
     rename:
       statusPageUid: status_page

@@ -17,6 +17,7 @@ parameters and private regions.
 | `notification_channel` / `notification_channel_info` | Webhook, Slack, email, Telegram, ... channels |
 | `status_page` / `status_page_info` | Status pages |
 | `status_page_section` / `status_page_section_info` | Sections of a page and the components they show |
+| `status_page_endpoint_subscriber` / `status_page_endpoint_subscriber_info` | Webhook and Slack deliveries subscribed to a page (and its email subscribers) |
 | `status_update` / `status_update_info` | Status page updates and incident timeline posts |
 | `maintenance_window` / `maintenance_window_info` | Planned maintenance |
 | `escalation_policy` / `escalation_policy_info` | Escalation policies |

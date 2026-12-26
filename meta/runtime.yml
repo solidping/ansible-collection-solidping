@@ -12,6 +12,8 @@ action_groups:
     - status_page_info
     - status_page_section
     - status_page_section_info
+    - status_page_endpoint_subscriber
+    - status_page_endpoint_subscriber_info
     - maintenance_window
     - maintenance_window_info
     - check_group
