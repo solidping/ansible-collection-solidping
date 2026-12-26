@@ -1,7 +1,7 @@
 # The SolidPing release whose API the collection is checked against (api/openapi.yaml, see
 # api/coverage.yaml). Bumped by Renovate.
 # renovate: datasource=github-releases depName=solidping/solidping
-SOLIDPING_VERSION = v0.78.0
+SOLIDPING_VERSION = v0.78.1
 SPEC_URL = https://raw.githubusercontent.com/solidping/solidping/$(SOLIDPING_VERSION)/server/internal/app/openapi/openapi.yaml
 
 # ansible-test needs the collection under ansible_collections/<namespace>/<name>:

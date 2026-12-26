@@ -126,7 +126,7 @@ skipped:
   operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword, confirm2FA,
     confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn, getCurrentUser,
     getDeviceConsent, getInvite, listAllTokens, listAuthProviders, login, logout, pollDeviceToken, refreshToken,
-    register, requestPasswordReset, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
+    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
     switchOrg, telegramCallback, telegramLogin, updateMe]
 - reason: Public read-only views and runtime data, not configuration.
   operations: [getBadge]
