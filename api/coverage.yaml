@@ -11,6 +11,8 @@
 covered:
   api_token: [listOrgTokens, createToken, revokeToken]
   api_token_info: [listOrgTokens]
+  agent_token: [listAgentTokensViaChannel, createAgentTokenViaChannel, revokeAgentTokenViaChannel]
+  agent_token_info: [listAgentTokensViaChannel]
   check: [createCheck, getCheck, updateCheck, deleteCheck, listCheckChannels, setCheckChannels, listCheckDependencies,
     createCheckDependency, updateCheckDependency, deleteCheckDependency]
   check: [createCheck, createCheckFromTemplate, getCheck, updateCheck, deleteCheck, listCheckChannels,
@@ -88,10 +90,10 @@ gaps:
     setSystemRegions]
 - note: 'Knowledge entries (context, notes, runbooks): a knowledge module (#42).'
   operations: [listKnowledge, createKnowledge, getKnowledge, updateKnowledge, deleteKnowledge]
-- note: 'AI agent (A2A) integration tokens: an agent_token module (#43).'
-  operations: [listAgentTokens, createAgentToken, revokeAgentToken, listAgentTokensViaChannel, createAgentTokenViaChannel,
-    revokeAgentTokenViaChannel]
 skipped:
+- reason: Same endpoints as the canonical /integrations path; /channels is a one-cycle alias kept for
+    integration clients (the module uses it for now; migrate to /integrations before it is dropped).
+  operations: [listAgentTokens, createAgentToken, revokeAgentToken]
 - reason: Read-only listings with no data source yet (the resources look items up by uid or slug).
   operations: [getOrgDependencyGraph, listCheckGroupTeams, listCheckGroups, listChecks, listEscalationPolicies,
     listMaintenanceWindows, listOncallSchedules, listRegions, listReportSchedules, listSealingRecipients,

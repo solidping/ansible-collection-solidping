@@ -4,6 +4,8 @@ action_groups:
   solidping:
     - api_token
     - api_token_info
+    - agent_token
+    - agent_token_info
     - check
     - check_info
     - check_template

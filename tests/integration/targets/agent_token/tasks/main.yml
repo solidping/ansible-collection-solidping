@@ -1,0 +1,202 @@
+- name: Agent token module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    channel_name: "{{ solidping_prefix }}-a2a"
+    token_name: "{{ solidping_prefix }}-agent"
+    renamed_token_name: "{{ solidping_prefix }}-agent-v2"
+  block:
+    - name: Create the AI agent (A2A) channel
+      fclairamb.solidping.notification_channel:
+        name: "{{ channel_name }}"
+        type: a2a
+      register: channel
+
+    - name: Keep the channel uid
+      ansible.builtin.set_fact:
+        channel_uid: "{{ channel.notification_channel.uid }}"
+
+    - name: Create the token (check mode)
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        name: "{{ token_name }}"
+      check_mode: true
+      register: r
+    - name: Assert a creation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.agent_token.token is none
+          - r.agent_token.scopes is none
+
+    - name: Nothing was created in check mode
+      fclairamb.solidping.agent_token_info:
+        channel: "{{ channel_uid }}"
+      register: r
+    - name: Assert nothing was created
+      ansible.builtin.assert:
+        that: [r.agent_tokens | length == 0]
+
+    - name: Create the token
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        name: "{{ token_name }}"
+      register: r
+      no_log: true
+    - name: Assert it was created, with the secret shown once
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.agent_token.name == token_name
+          - r.agent_token.token is match('^pat_')
+          - r.agent_token.scopes | sort == ['knowledge:write', 'mcp:read']
+          - r.agent_token.mcpUrl is match('^http')
+          - r.agent_token.createdAt is string
+      no_log: true
+
+    - name: Keep the token uid
+      ansible.builtin.set_fact:
+        token_uid: "{{ r.agent_token.uid }}"
+      no_log: true
+
+    - name: Create it again
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        name: "{{ token_name }}"
+      register: r
+      no_log: true
+    - name: Assert it is idempotent and the secret is not read back
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.agent_token.uid == token_uid
+          - r.agent_token.get('token') is none
+          - r.agent_token.get('scopes') is none
+      no_log: true
+
+    - name: Rename the token (check mode)
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+        name: "{{ renamed_token_name }}"
+      check_mode: true
+      diff: true
+      register: r
+    - name: Assert a replacement is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.diff.before.name == token_name
+          - r.diff.after.name == renamed_token_name
+
+    - name: Rename the token
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+        name: "{{ renamed_token_name }}"
+      register: r
+      no_log: true
+    - name: Assert the token was replaced with a new uid and secret
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.agent_token.uid != token_uid
+          - r.agent_token.name == renamed_token_name
+          - r.agent_token.token is match('^pat_')
+      no_log: true
+
+    - name: Keep the new token uid
+      ansible.builtin.set_fact:
+        token_uid: "{{ r.agent_token.uid }}"
+      no_log: true
+
+    - name: Read the tokens of the channel
+      fclairamb.solidping.agent_token_info:
+        channel: "{{ channel_uid }}"
+      register: r
+    - name: Assert only the renamed token remains, with the MCP URL
+      ansible.builtin.assert:
+        that:
+          - r.agent_tokens | length == 1
+          - r.agent_tokens[0].uid == token_uid
+          - r.agent_tokens[0].name == renamed_token_name
+          - r.agent_tokens[0].token is not defined
+          - r.mcp_url is match('^http')
+
+    - name: Read one token by uid
+      fclairamb.solidping.agent_token_info:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+      register: r
+    - name: Assert one token was returned
+      ansible.builtin.assert:
+        that:
+          - r.agent_tokens | length == 1
+          - r.agent_tokens[0].name == renamed_token_name
+
+    - name: Read an unknown token
+      fclairamb.solidping.agent_token_info:
+        channel: "{{ channel_uid }}"
+        uid: 00000000-0000-0000-0000-000000000000
+      register: r
+    - name: Assert an empty list was returned
+      ansible.builtin.assert:
+        that: [r.agent_tokens | length == 0]
+
+    - name: Revoke the token (check mode)
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+        state: absent
+      check_mode: true
+      register: r
+    - name: Assert a revoke is predicted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Revoke the token
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+        state: absent
+      register: r
+    - name: Assert it was revoked
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Revoke it again
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        uid: "{{ token_uid }}"
+        state: absent
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that:
+          - r is not changed
+          - r.agent_token == {}
+
+  always:
+    - name: Clean up the token
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        name: "{{ token_name }}"
+        state: absent
+      when: channel_uid is defined
+      ignore_errors: true
+    - name: Clean up the renamed token
+      fclairamb.solidping.agent_token:
+        channel: "{{ channel_uid }}"
+        name: "{{ renamed_token_name }}"
+        state: absent
+      when: channel_uid is defined
+      ignore_errors: true
+    - name: Clean up the channel
+      fclairamb.solidping.notification_channel:
+        uid: "{{ channel_uid }}"
+        state: absent
+      when: channel_uid is defined
+      ignore_errors: true
