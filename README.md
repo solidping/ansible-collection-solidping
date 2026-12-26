@@ -13,7 +13,9 @@ parameters and private regions.
 |---|---|
 | `api_token` / `api_token_info` | Personal access tokens (PATs) of the account |
 | `check` / `check_info` | Monitoring checks (HTTP, TCP, DNS, ICMP, SSL, heartbeat, ...), their dependencies and notification routing |
+| `check` / `check_info` | Monitoring checks (HTTP, TCP, DNS, ICMP, SSL, heartbeat, ...), their dependencies and notification routing, created from templates |
 | `check_group` / `check_group_info` | Check groups |
+| `check_template` / `check_template_info` | Check templates checks are created from, and the shared templates of the instance |
 | `notification_channel` / `notification_channel_info` | Webhook, Slack, email, Telegram, ... channels |
 | `status_page` / `status_page_info` | Status pages |
 | `status_page_section` / `status_page_section_info` | Sections of a page and the components they show |

@@ -6,6 +6,8 @@ action_groups:
     - api_token_info
     - check
     - check_info
+    - check_template
+    - check_template_info
     - notification_channel
     - notification_channel_info
     - status_page

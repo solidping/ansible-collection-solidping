@@ -1,0 +1,409 @@
+- name: Check template module
+  module_defaults:
+    group/fclairamb.solidping.solidping:
+      url: "{{ solidping_url }}"
+      org: "{{ solidping_org }}"
+      token: "{{ solidping_token }}"
+  vars:
+    slug: "{{ solidping_prefix }}-tpl"
+    slug2: "{{ solidping_prefix }}-tpl2"
+    switch_slug: "{{ solidping_prefix }}-switch"
+    doc_slug: "{{ solidping_prefix }}-doc"
+    scratch: "{{ (solidping_prefix ~ '-tpl')[:32] }}-scratch"
+    from_slug: "{{ solidping_prefix }}-from-tpl"
+    spec: &spec
+      slug: "{{ solidping_prefix }}-tpl"
+      name: Login template
+      description: Signs in on the SSO of acme.com.
+      type: http
+      period: "00:05:00"
+      config:
+        url: https://sso.acme.com/protocol/openid-connect/auth
+  block:
+    - name: Create (check mode)
+      fclairamb.solidping.check_template: *spec
+      check_mode: true
+      register: r
+    - name: Assert a creation is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check_template.slug == slug
+          - r.check_template.template.visibility == 'private'
+
+    - name: Nothing was created in check mode
+      fclairamb.solidping.check_info:
+        slug: "{{ scratch }}"
+      register: r
+    - name: Assert no scratch check was created
+      ansible.builtin.assert:
+        that: [r.checks | length == 0]
+    - name: The template itself does not exist yet
+      fclairamb.solidping.check_template_info:
+        slug: "{{ slug }}"
+      register: r
+      failed_when: (r.status | default(0)) != 404
+    - name: Assert the read answers not found
+      ansible.builtin.assert:
+        that:
+          - r.status is defined
+          - r.status == 404
+
+    - name: Create
+      fclairamb.solidping.check_template: *spec
+      register: r
+    - name: Assert it was created
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check_template.slug == slug
+          - r.check_template.type == 'http'
+          - r.check_template.period == '00:05:00'
+          - r.check_template.enabled == false
+          - r.check_template.config.url == 'https://sso.acme.com/protocol/openid-connect/auth'
+          - r.check_template.template.visibility == 'private'
+
+    - name: Create again
+      fclairamb.solidping.check_template: *spec
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: The scratch check is gone
+      fclairamb.solidping.check_info:
+        slug: "{{ scratch }}"
+      register: r
+    - name: Assert the scratch check was deleted
+      ansible.builtin.assert:
+        that: [r.checks | length == 0]
+
+    - name: Update (check mode)
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        description: Signs in on the SSO of acme.com and expects a redirect.
+        config:
+          url: https://sso.acme.com/protocol/openid-connect/auth2
+      check_mode: true
+      diff: true
+      register: r
+    - name: Assert an update is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.diff.after.config.url == 'https://sso.acme.com/protocol/openid-connect/auth2'
+
+    - name: Update
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        description: Signs in on the SSO of acme.com and expects a redirect.
+        config:
+          url: https://sso.acme.com/protocol/openid-connect/auth2
+      register: r
+    - name: Assert it was updated
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check_template.config.url == 'https://sso.acme.com/protocol/openid-connect/auth2'
+          - r.check_template.description == 'Signs in on the SSO of acme.com and expects a redirect.'
+
+    - name: Update again
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        description: Signs in on the SSO of acme.com and expects a redirect.
+        config:
+          url: https://sso.acme.com/protocol/openid-connect/auth2
+      register: r
+    - name: Assert the update is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Set the visibility to link
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        visibility: link
+      register: r
+    - name: Assert the visibility changed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check_template.template.visibility == 'link'
+
+    - name: Set the visibility to link again
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        visibility: link
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Read the shared template document
+      fclairamb.solidping.check_template_info:
+        slug: "{{ slug }}"
+      register: r
+    - name: Assert the document is there
+      ansible.builtin.assert:
+        that:
+          - r.check_template.template.ref == solidping_org ~ '/' ~ slug
+          - r.check_template.template.hash | length > 0
+          - r.check_template.checks[0].slug == slug
+          - r.check_template.checks[0].config.url == 'https://sso.acme.com/protocol/openid-connect/auth2'
+    - name: Keep the shared document and its hash
+      ansible.builtin.set_fact:
+        shared_doc: "{{ r.check_template }}"
+        shared_hash: "{{ r.check_template.template.hash }}"
+
+    - name: Set the visibility to listed
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        visibility: listed
+      register: r
+    - name: Assert the visibility changed
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check_template.template.visibility == 'listed'
+
+    - name: List the shared templates
+      fclairamb.solidping.check_template_info:
+        q: "{{ solidping_prefix }}"
+      register: r
+    - name: Assert the template is listed
+      ansible.builtin.assert:
+        that:
+          - r.check_templates | selectattr('ref', 'equalto', solidping_org ~ '/' ~ slug) | list | length == 1
+
+    - name: A check from the template (check mode)
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        name: Login (staging)
+        template: "{{ solidping_org }}/{{ slug }}"
+        config:
+          url: https://sso.staging.acme.com/protocol/openid-connect/auth
+      check_mode: true
+      register: r
+    - name: Assert the creation is predicted, without materializing the template
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.kind == 'linked'
+          - r.check.templateSource.ref == solidping_org ~ '/' ~ slug
+
+    - name: A check from the template
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        name: Login (staging)
+        template: "{{ solidping_org }}/{{ slug }}"
+        config:
+          url: https://sso.staging.acme.com/protocol/openid-connect/auth
+      register: r
+    - name: Assert the check is linked to the template
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.kind == 'linked'
+          - r.check.templateSource.ref == solidping_org ~ '/' ~ slug
+          - r.check.type == 'http'
+          - r.check.config.url == 'https://sso.staging.acme.com/protocol/openid-connect/auth'
+
+    - name: The check again
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        name: Login (staging)
+        template: "{{ solidping_org }}/{{ slug }}"
+        config:
+          url: https://sso.staging.acme.com/protocol/openid-connect/auth
+      register: r
+    - name: Assert it is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Detach the check (check mode)
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        template_linked: false
+      check_mode: true
+      register: r
+    - name: Assert the detach is predicted
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.kind == 'source'
+
+    - name: Detach the check
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        template_linked: false
+      register: r
+    - name: Assert the check was detached
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.kind == 'source'
+          - r.check.templateSource.ref == solidping_org ~ '/' ~ slug
+
+    - name: Detach again
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        template_linked: false
+      register: r
+    - name: Assert it is idempotent after the detach
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Attaching again is refused
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        template_linked: true
+      register: r
+      failed_when: "'no attach API' not in (r.msg | default(''))"
+    - name: Assert the attach failed
+      ansible.builtin.assert:
+        that:
+          - "'no attach API' in r.msg"
+
+    - name: A second template
+      fclairamb.solidping.check_template:
+        slug: "{{ slug2 }}"
+        name: "Acme login v2 {{ solidping_prefix }}"
+        type: http
+        config:
+          url: https://sso.acme.com/protocol/openid-connect/auth-v2
+        period: "00:05:00"
+      register: tpl2
+    - name: Assert the second template was created
+      ansible.builtin.assert:
+        that:
+          - tpl2 is changed
+          - tpl2.check_template.slug == slug2
+
+    - name: A check with an unmanaged setting, from the first template
+      fclairamb.solidping.check:
+        slug: "{{ switch_slug }}"
+        name: Login (switching)
+        template: "{{ solidping_org }}/{{ slug }}"
+        reminder_interval_seconds: 1800
+      register: chk
+    - name: Assert the check was created with the unmanaged setting
+      ansible.builtin.assert:
+        that:
+          - chk is changed
+          - chk.check.reminderIntervalSeconds == 1800
+
+    - name: Switch the check to the second template
+      fclairamb.solidping.check:
+        slug: "{{ switch_slug }}"
+        template: "{{ solidping_org }}/{{ slug2 }}"
+      register: r
+    - name: Assert the replacement kept the unmanaged setting
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.ref == solidping_org ~ '/' ~ slug2
+          - r.check.reminderIntervalSeconds == 1800
+          - r.check.period == '00:05:00'
+
+    - name: Switch again (idempotent)
+      fclairamb.solidping.check:
+        slug: "{{ switch_slug }}"
+        template: "{{ solidping_org }}/{{ slug2 }}"
+      register: r
+    - name: Assert the second switch is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Delete the switching check
+      fclairamb.solidping.check:
+        slug: "{{ switch_slug }}"
+        state: absent
+
+    - name: Delete the second template
+      fclairamb.solidping.check_template:
+        slug: "{{ slug2 }}"
+        state: absent
+
+    - name: A check from a shared template document (URL)
+      fclairamb.solidping.check:
+        slug: "{{ doc_slug }}"
+        name: Login (imported)
+        template: "https://solidping.example/api/v1/orgs/{{ solidping_org }}/check-templates/{{ slug }}"
+        template_document: "{{ shared_doc }}"
+        template_hash: "{{ shared_hash }}"
+        template_linked: false
+      register: r
+    - name: Assert the document check was created unlinked
+      ansible.builtin.assert:
+        that:
+          - r is changed
+          - r.check.templateSource.kind == 'source'
+          - r.check.templateSource.hash == shared_hash
+          - r.check.type == 'http'
+
+    - name: The document check again
+      fclairamb.solidping.check:
+        slug: "{{ doc_slug }}"
+        name: Login (imported)
+        template: "https://solidping.example/api/v1/orgs/{{ solidping_org }}/check-templates/{{ slug }}"
+        template_document: "{{ shared_doc }}"
+        template_hash: "{{ shared_hash }}"
+        template_linked: false
+      register: r
+    - name: Assert the document check re-run is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Delete the document check
+      fclairamb.solidping.check:
+        slug: "{{ doc_slug }}"
+        state: absent
+
+    - name: Delete the check made from the template
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        state: absent
+      register: r
+    - name: Assert it was deleted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Delete the check again
+      fclairamb.solidping.check:
+        slug: "{{ from_slug }}"
+        state: absent
+      register: r
+    - name: Assert the delete is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+    - name: Delete the template
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        state: absent
+      register: r
+    - name: Assert it was deleted
+      ansible.builtin.assert:
+        that: [r is changed]
+
+    - name: Delete the template again
+      fclairamb.solidping.check_template:
+        slug: "{{ slug }}"
+        state: absent
+      register: r
+    - name: Assert the delete is idempotent
+      ansible.builtin.assert:
+        that: [r is not changed]
+
+  always:
+    - name: Clean up the check and the template
+      fclairamb.solidping.check:
+        slug: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ from_slug }}"
+        - "{{ slug }}"
+        - "{{ slug2 }}"
+        - "{{ switch_slug }}"
+        - "{{ doc_slug }}"
+        - "{{ scratch }}"
+      ignore_errors: true
