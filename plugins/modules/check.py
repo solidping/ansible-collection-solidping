@@ -542,8 +542,8 @@ def fail_dependency(module, error, action, slug):
         msg += ': the parent check `{0}` was not found or belongs to another organization; ' \
                'reference the parent check by its slug'.format(slug)
     elif action == 'add' and error.status == 500:
-        msg += ': known server issue - this dependency was previously deleted and the server cannot ' \
-               're-create it; omit `dependencies` (unmanage) instead of clearing them'
+        msg += ': known issue of SolidPing before v0.79.0 - a dependency that was previously deleted ' \
+               'cannot be created again; upgrade the server'
     module.fail_json(msg=msg, status=getattr(error, 'status', None), code=getattr(error, 'code', None))
 
 

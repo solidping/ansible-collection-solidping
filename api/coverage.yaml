@@ -88,7 +88,7 @@ skipped:
 - reason: Public visitor email self-subscription (double opt-in), not operator configuration.
   operations: [subscribeToStatusPage]
 - reason: One-off actions and runtime views of other objects.
-  operations: [addMemberContact, completeAccessReview, findTelegramChats, getAccessReview, getSloBurndown,
+  operations: [addMemberContact, completeAccessReview, endMaintenanceWindow, findTelegramChats, getAccessReview, getSloBurndown,
     getSloHistory, getSloStatus, listMemberCoverage, orgEventFeed, previewOncallSchedule, resolveA2AAgentCard, resolveTemplate,
     rotateChannelSecret, sendMemberPagingNudge, syncIntegrationIdentities, testChannel, testReportSchedule,
     verifyStatusPageCustomDomain]
@@ -122,6 +122,8 @@ skipped:
     revokeSigningKey, rotateSigningKey, sendTestEmail, syncEmailInbox, testEmailInbox, updateAdminUser]
 - reason: Agent binaries, downloaded by the agent itself.
   operations: [downloadAgentRelease]
+- reason: Internal WebSocket between the check workers and the server that holds an agent's connection.
+  operations: [relayThroughAgent]
 - reason: 'Sign-in, sessions and the account of a person: not configuration.'
   operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword, confirm2FA,
     confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn, getCurrentUser,
@@ -172,6 +174,8 @@ skipped:
   operations: [rotateAgentSealingKey]
 - reason: Agents register themselves with an enrollment token; listing, renaming and revoking them acts on runtime state.
   operations: [listAgents, revokeAgent, updateAgent]
+- reason: 'One-off action: moves the checks pinned to an agent to another one.'
+  operations: [moveAgentChecks]
 - reason: 'Check results and availability: runtime data.'
   operations: [getCheckAvailability, getCheckAvailabilityBuckets, getOrgAvailabilityBuckets, getOrgResult,
     listOrgResults, listRecentFailures]
@@ -204,6 +208,9 @@ fields:
       sample: One-shot option of an update that turns a first-boot sample check into an ordinary one, not state.
     gaps:
       inverted: Inverted result of a check, up reports as down (`inverted`).
+      agentUid: The one agent of a private location that runs the check (`agent_uid`).
+      quietIncidents: Alert without a listed incident (`quiet_incidents`).
+      slowAuto: Automatic slow rule, compared with the usual response time (`slow_auto`).
   check_template:
     skip:
       enabled: 'The scratch check is created disabled and the server keeps a template disabled: a template never runs.'
@@ -229,6 +236,9 @@ fields:
       reminderIntervalSeconds: Notification behaviour of the scratch check; a template never fires.
       tracerouteOnFailure: Incident behaviour of the scratch check; a template never runs, so it has none.
       failQuorum: Incident behaviour of the scratch check; a template never runs, so it has none.
+      slowAuto: Incident behaviour of the scratch check; a template never runs, so it has none.
+      quietIncidents: Incident behaviour of the scratch check; a template never runs, so it has none.
+      agentUid: Placement of the scratch check, not template state.
       resolveOpenIncidents: One-shot option of an update of a running check; a template never runs.
       sample: Sample checks cannot be templates; nothing to do here.
     gaps:
