@@ -233,13 +233,13 @@
           - parent: "{{ slug }}-db"
             kind: hard
       register: r
-      ignore_errors: true
-    - name: Assert the re-create bug is guarded
+    - name: Assert it was created again
       ansible.builtin.assert:
         that:
-          - r is failed
-          - "'previously deleted' in r.msg"
-          - r.status == 500
+          - r is changed
+          - r.check.dependencies | length == 1
+          - r.check.dependencies[0].parent == slug ~ '-db'
+          - r.check.dependencies[0].kind == 'hard'
 
     # --- notification routing (channels) ---
 

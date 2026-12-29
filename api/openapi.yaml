@@ -97,6 +97,34 @@ tags:
 
 paths:
   # Deported agents
+  /api/v1/agent/relay:
+    get:
+      tags: [Agents]
+      summary: Open connections through an agent connected to this server
+      operationId: relayThroughAgent
+      description: >
+        Internal: used by the check workers of the same installation. A worker
+        whose check goes through a private location connects here, as a
+        WebSocket, to the server that holds the connection of the location's
+        agent. Authenticated with a ticket the worker signs for one agent and
+        one check, valid for a minute (`Authorization: Bearer`), never with a
+        user's token.
+      security: []
+      responses:
+        "101":
+          description: WebSocket that carries the connections, as binary messages
+        "401":
+          description: Missing, forged or expired ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The agent is not connected to this server, or relays nothing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/agent/releases/{version}/{asset}:
     get:
       tags: [Agents]
@@ -2675,6 +2703,73 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /api/v1/orgs/{org}/agents/{uid}/move-checks:
+    post:
+      tags: [Private locations]
+      summary: Move the checks that only run on an agent
+      operationId: moveAgentChecks
+      description: >
+        Org admin only. Moves every check that only runs on this agent to
+        another active agent of the same location, or to any agent, in one
+        transaction with a version recorded per check. The source may be
+        offline, revoked or deleted: this is how the checks of a reinstalled
+        agent follow it.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrgPath"
+        - name: uid
+          in: path
+          required: true
+          description: UID of the agent the checks run on now
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toAgentUid]
+              properties:
+                toAgentUid:
+                  type: string
+                  nullable: true
+                  description: An active agent of the same location, or `null` for any agent.
+      responses:
+        "200":
+          description: The checks were moved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, cannotReadSecrets]
+                properties:
+                  count:
+                    type: integer
+                    description: How many checks were moved.
+                  cannotReadSecrets:
+                    type: array
+                    description: >-
+                      The moved checks whose secrets the target cannot read yet.
+                      They do not run until another agent of the location shared
+                      them, or they are entered again.
+                    items:
+                      $ref: "#/components/schemas/AgentCheckRef"
+        "400":
+          description: No `toAgentUid`, or an agent the checks cannot run on
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/orgs/{org}/private-regions:
     get:
       tags: [Private locations]
@@ -2882,6 +2977,13 @@ paths:
           schema:
             type: string
             enum: ["true", "false"]
+        - name: agentUid
+          in: query
+          description: >-
+            Keeps the checks that only run on this agent. A value that is not a
+            uuid is a `VALIDATION_ERROR`.
+          schema:
+            type: string
         - name: template
           in: query
           description: >-
@@ -3025,7 +3127,19 @@ paths:
                         slug: {type: string}
                         reason:
                           type: string
-                          enum: [not_found, read_only, rejected, error]
+                          enum: [not_found, read_only, rejected, error, unchanged]
+                          description: >-
+                            `unchanged`: the check already has (or already
+                            lacks) the integrations of `changes.integrations`,
+                            or already depends on the parent of
+                            `changes.dependsOn`, nothing to write.
+                        code:
+                          type: string
+                          enum: [DEPENDENCY_SELF, DEPENDENCY_CYCLE]
+                          description: >-
+                            Only on some checks `rejected` by
+                            `changes.dependsOn`: the check is the parent
+                            itself, or the dependency would close a cycle.
                         message: {type: string}
                   warnings:
                     type: array
@@ -3039,7 +3153,14 @@ paths:
           description: >-
             No check, more than 1000 entries in `checkUids` (counted as sent,
             duplicates included), no change, a field a bulk update does not
-            support, or an unknown region
+            support, or an unknown region. With `changes.integrations`: both
+            lists empty or absent, an unknown key inside it, the same UID in
+            `add` and `remove`, more than 100 UIDs in total, a UID that is not
+            a live integration of the organization, an `add` of an integration
+            that cannot notify, or any other change in the same request. With
+            `changes.dependsOn`: `parentCheckUid` missing or not a check of the
+            organization (a template is not one), `kind` missing or invalid, an
+            unknown key inside it, or any other change in the same request
           content:
             application/json:
               schema:
@@ -3704,7 +3825,9 @@ paths:
       description: >-
         Creates a near-identical copy of an existing check. Runtime state
         (status, results, incidents, scheduler row) is not copied; labels and
-        channel bindings are re-linked to the new check.
+        channel bindings are re-linked to the new check. The secrets are copied
+        when the caller may edit the source check. Otherwise the clone has no
+        secret and, unless `enabled` is sent, is created disabled.
       operationId: cloneCheck
       security:
         - bearerAuth: []
@@ -4860,8 +4983,9 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: >-
-            The check has no scheduled run (it is disabled), or it is a
-            template (`TEMPLATE_CANNOT_RUN`), which never runs
+            The check has no scheduled run (it is disabled), it is a template
+            (`TEMPLATE_CANNOT_RUN`), which never runs, or the one agent it runs
+            on is not online
           content:
             application/json:
               schema:
@@ -4919,8 +5043,9 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: >-
-            The check has no scheduled run (it is disabled), or it is a
-            template (`TEMPLATE_CANNOT_RUN`), which never runs
+            The check has no scheduled run (it is disabled), it is a template
+            (`TEMPLATE_CANNOT_RUN`), which never runs, or the one agent it runs
+            on is not online
           content:
             application/json:
               schema:
@@ -6564,6 +6689,17 @@ paths:
           schema:
             type: string
           example: "degraded"
+        - name: quiet
+          in: query
+          description: >-
+            Quiet incidents, those of a check with `quietIncidents`: `exclude`
+            (default) leaves them out, `include` lists them with the others,
+            `only` lists nothing else. Any other value answers 400
+            VALIDATION_ERROR.
+          schema:
+            type: string
+            enum: [exclude, include, only]
+            default: exclude
         - name: cursor
           in: query
           description: >-
@@ -11922,6 +12058,34 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/orgs/{org}/maintenance-windows/{uid}/end:
+    post:
+      tags: [Maintenance Windows]
+      summary: End an open-ended one-time maintenance window now
+      operationId: endMaintenanceWindow
+      description: >-
+        Stamps the end of an open-ended one-time window (null endAt) at the
+        server's current time. Answers 409 CONFLICT when the window is
+        recurring, has not started yet, or already has an end time.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrgPath"
+        - $ref: "#/components/parameters/MaintenanceWindowUidPath"
+      responses:
+        "200":
+          description: Maintenance window ended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/orgs/{org}/maintenance-windows/{uid}/checks:
     get:
@@ -17971,7 +18135,7 @@ components:
           type: string
           # Every registered check type (checkerdef.ListCheckTypes), pinned by
           # TestCheckTypeEnumsMatchTheRegistry.
-          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl]
+          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl, reputation]
           description: >-
             Check type. Built-in check types are enumerated. A deployment may also accept and return plugin check types, always `x-` prefixed (e.g. `x-gopher`, spec 2026-10-17-05): they are not listed because they depend on the server's plugin directory and on the organization's agents, so a client must accept an unlisted `x-` value.
         config:
@@ -18231,6 +18395,15 @@ components:
           default: inherit
         failQuorum:
           $ref: "#/components/schemas/FailQuorum"
+        agentUid:
+          type: string
+          nullable: true
+          description: >-
+            The one agent of the private location the check runs on, absent for any
+            agent. No other agent takes over when it is offline: the check then
+            shows no data.
+        agent:
+          $ref: "#/components/schemas/CheckAgent"
         effectiveFailQuorum:
           type: integer
           minimum: 1
@@ -18273,8 +18446,8 @@ components:
           default: 3
           description: >-
             Degraded detection, slow rule: fires when this many of the last
-            `degradedSlowWindow` successful probes took longer than
-            `slowThresholdMs`. 0 = off. Always the resolved value, never null.
+            `degradedSlowWindow` countable probes were slow: successful, and longer
+            than `slowThresholdMs` or than usual (`slowAuto`). 0 = off. Always the resolved value, never null.
         degradedSlowWindow:
           type: integer
           minimum: 0
@@ -18288,8 +18461,28 @@ components:
           default: 0
           description: >-
             Response time above which a successful probe counts as slow, in
-            milliseconds. 0 = the slow rule is off. There is no auto-baselining;
-            around 2x the observed p95 is the usual starting point.
+            milliseconds: the fixed form of the slow rule. 0 = no fixed threshold,
+            so the slow rule is off unless `slowAuto` is true. Around 2x the
+            observed p95 is the usual starting point.
+        slowAuto:
+          type: boolean
+          description: >-
+            The automatic form of the slow rule, since v0.79: a probe counts as
+            slow when it took much longer than the usual response time of its
+            own region over the last 24 hours, more than
+            `max(4 x usual, usual + 1000 ms)`. No threshold to choose. New
+            checks are on; every check that predates the field is off. Never set
+            together with a `slowThresholdMs` above 0.
+        slowBaseline:
+          type: array
+          readOnly: true
+          description: >-
+            What the automatic slow rule currently compares each region with.
+            Read-only, refreshed about once an hour. Empty while learning (a
+            region needs 20 successful probes in the last 24 hours) and when
+            `slowAuto` is false.
+          items:
+            $ref: "#/components/schemas/SlowBaselineRegion"
         degradedEnabled:
           type: boolean
           description: >-
@@ -18297,6 +18490,17 @@ components:
             degraded detection is not evaluated for this check. New checks are
             on; every check that predates the feature is off. Turning it off
             resolves the check's open degraded incident, if any.
+        quietIncidents:
+          type: boolean
+          default: false
+          description: >-
+            The check alerts without a listed incident: a failure and a recovery
+            still notify its channels, but its incidents are quiet. They are left
+            out of the default incident list and the insights, never escalate,
+            never send a reminder and are never published on a status page.
+            Availability still counts them. The dashboard shows the opposite,
+            "Create incidents automatically". Applies from the next incident,
+            an open one keeps its kind.
         inverted:
           type: boolean
           default: false
@@ -18513,6 +18717,30 @@ components:
             When the region last crossed between failing (down, timeout,
             error) and passing (up, warning).
 
+    CheckAgent:
+      type: object
+      description: The agent a check runs on, read-only.
+      required: [uid, name, status]
+      properties:
+        uid:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [online, offline, revoked, deleted]
+
+    AgentCheckRef:
+      type: object
+      required: [uid]
+      properties:
+        uid:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+
     FailQuorum:
       description: >-
         Multi-region quorum: how many of the check's regions must be failing,
@@ -18533,6 +18761,23 @@ components:
           maximum: 100
       example: majority
 
+    SlowBaselineRegion:
+      type: object
+      description: The usual response time of a check in one region.
+      required: [region, usualMs, limitMs, samples]
+      properties:
+        region:
+          type: string
+          description: The region, empty when the probes carry none.
+        usualMs:
+          type: integer
+          description: Median response time over the last 24 hours, in milliseconds.
+        limitMs:
+          type: integer
+          description: A probe that takes longer than this counts as slow, in milliseconds.
+        samples:
+          type: integer
+          description: How many successful probes the median stands on.
     CheckDiscovery:
       type: object
       description: >-
@@ -18833,6 +19078,13 @@ components:
             unchanged.
         failQuorum:
           $ref: "#/components/schemas/FailQuorum"
+        agentUid:
+          type: string
+          nullable: true
+          description: >-
+            The one agent of the private location the check runs on. It must be an
+            active agent of that location, and the check must have exactly one region.
+            `null` or absent is any agent of the location.
         name:
           type: string
           description: Check name (auto-generated from URL if not provided)
@@ -18847,7 +19099,7 @@ components:
           type: string
           # Every registered check type (checkerdef.ListCheckTypes), pinned by
           # TestCheckTypeEnumsMatchTheRegistry.
-          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl]
+          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl, reputation]
           description: >-
             Check type (auto-inferred from URL if not provided). Built-in check types are enumerated. A deployment may also accept and return plugin check types, always `x-` prefixed (e.g. `x-gopher`, spec 2026-10-17-05): they are not listed because they depend on the server's plugin directory and on the organization's agents, so a client must accept an unlisted `x-` value.
         config:
@@ -18960,8 +19212,8 @@ components:
           default: 3
           description: >-
             Degraded detection, slow rule: fires when this many of the last
-            `degradedSlowWindow` successful probes took longer than
-            `slowThresholdMs`. 0 = off. Omit to store no value at all, which
+            `degradedSlowWindow` countable probes were slow: successful, and longer
+            than `slowThresholdMs` or than usual (`slowAuto`). 0 = off. Omit to store no value at all, which
             means "use the default". Rejected with `VALIDATION_ERROR` when it
             exceeds the EFFECTIVE `degradedSlowWindow` (this request's value if
             sent, the default of 6 otherwise).
@@ -18980,8 +19232,22 @@ components:
           default: 0
           description: >-
             Response time above which a successful probe counts as slow, in
-            milliseconds. 0 = the slow rule is off. There is no auto-baselining;
-            around 2x the observed p95 is the usual starting point.
+            milliseconds: the fixed form of the slow rule. 0 = no fixed threshold,
+            so the slow rule is off unless `slowAuto` is true. Around 2x the
+            observed p95 is the usual starting point. Rejected with
+            `VALIDATION_ERROR` when it is above 0 and `slowAuto` is true. Sending
+            it without `slowAuto`, 0 included, creates the check with `slowAuto`
+            false.
+        slowAuto:
+          type: boolean
+          description: >-
+            The automatic form of the slow rule, since v0.79: a probe counts as
+            slow when it took much longer than the usual response time of its
+            own region over the last 24 hours, more than
+            `max(4 x usual, usual + 1000 ms)`. No threshold to choose.
+            Defaults to true, or to false when `slowThresholdMs` is sent. `true`
+            with a `slowThresholdMs` above 0 is rejected with
+            `VALIDATION_ERROR`.
         degradedEnabled:
           type: boolean
           default: true
@@ -18990,6 +19256,17 @@ components:
             degraded detection is not evaluated for this check. New checks are
             on; every check that predates the feature is off. Turning it off
             resolves the check's open degraded incident, if any.
+        quietIncidents:
+          type: boolean
+          default: false
+          description: >-
+            The check alerts without a listed incident: a failure and a recovery
+            still notify its channels, but its incidents are quiet. They are left
+            out of the default incident list and the insights, never escalate,
+            never send a reminder and are never published on a status page.
+            Availability still counts them. The dashboard shows the opposite,
+            "Create incidents automatically". Applies from the next incident,
+            an open one keeps its kind. Defaults to false.
         inverted:
           type: boolean
           default: false
@@ -19042,9 +19319,57 @@ components:
           items: {type: string}
         confirmationPeriodSeconds: {type: integer}
         recoveryPeriodSeconds: {type: integer}
+        agentUid:
+          type: string
+          nullable: true
+          description: The one agent the checks run on; `null` is any agent of their location.
         sample:
           type: boolean
           description: "`false` keeps the samples as ordinary checks. `true` is refused."
+        integrations:
+          type: object
+          additionalProperties: false
+          description: >-
+            Notification integrations to add to and remove from every listed
+            check. Not a field of the single-check PATCH (one check uses
+            `/checks/{checkUid}/integrations`). Relative: the other
+            integrations of each check, and the per-check settings of one
+            already there, are untouched. A check that needs no change is
+            `skipped` as `unchanged`. At least one UID, at most 100 in total,
+            none in both lists; `add` takes only integrations that can notify
+            (a disabled one is allowed). It cannot be combined with any other
+            change.
+          properties:
+            add:
+              type: array
+              maxItems: 100
+              items: {type: string}
+            remove:
+              type: array
+              maxItems: 100
+              items: {type: string}
+        dependsOn:
+          type: object
+          additionalProperties: false
+          required: [parentCheckUid, kind]
+          description: >-
+            One parent check to add to every listed check. Not a field of the
+            single-check PATCH (one check uses
+            `/checks/{checkUid}/dependencies`). Relative: the other parents of
+            each check are untouched. A check that already depends on this
+            parent is `skipped` as `unchanged`, whatever the kind and the
+            description of that dependency. The parent itself, a check that
+            would close a cycle and a template are `skipped` as `rejected`,
+            the first two with a `code`. It cannot be combined with any other
+            change.
+          properties:
+            parentCheckUid:
+              type: string
+              description: UID or slug of the parent check.
+            kind:
+              type: string
+              enum: [hard, soft]
+            description: {type: string}
     UpdateCheckRequest:
       type: object
       properties:
@@ -19069,6 +19394,15 @@ components:
             unchanged.
         failQuorum:
           $ref: "#/components/schemas/FailQuorum"
+        agentUid:
+          type: string
+          nullable: true
+          description: >-
+            The one agent of the private location the check runs on. It must be an
+            active agent of that location, and the check must have exactly one region.
+            `null` puts the check back to any agent, absent leaves it unchanged. A
+            region change the stored agent does not fit is refused unless the same
+            request changes or clears this field.
         name:
           type: string
         slug:
@@ -19108,7 +19442,9 @@ components:
             A non-empty list pins the check to exactly these regions. An empty
             list puts the check back on the default placement (automatic, unless
             the organization's `default_regions` names a private location). Omit
-            to leave the placement alone.
+            to leave the placement alone. A check that runs in a private
+            location only becomes automatic with an empty list and
+            `placement: auto` together.
           items:
             type: string
         placement:
@@ -19188,8 +19524,8 @@ components:
           minimum: 0
           description: >-
             Degraded detection, slow rule: fires when this many of the last
-            `degradedSlowWindow` successful probes took longer than
-            `slowThresholdMs`. 0 = off. Omit to leave unchanged. Rejected with
+            `degradedSlowWindow` countable probes were slow: successful, and longer
+            than `slowThresholdMs` or than usual (`slowAuto`). 0 = off. Omit to leave unchanged. Rejected with
             `VALIDATION_ERROR` when it exceeds the EFFECTIVE
             `degradedSlowWindow` (this request's value if sent, otherwise the
             check's stored value, or the default of 6).
@@ -19206,8 +19542,22 @@ components:
           minimum: 0
           description: >-
             Response time above which a successful probe counts as slow, in
-            milliseconds. 0 = the slow rule is off. There is no auto-baselining;
-            around 2x the observed p95 is the usual starting point. Omit to leave unchanged.
+            milliseconds: the fixed form of the slow rule. 0 = no fixed threshold,
+            so the slow rule is off unless `slowAuto` is true. Around 2x the
+            observed p95 is the usual starting point. Rejected with
+            `VALIDATION_ERROR` when it is above 0 and `slowAuto` is true. Above 0
+            without `slowAuto`, it turns `slowAuto` off; 0 without `slowAuto`
+            leaves it alone. Omit to leave unchanged.
+        slowAuto:
+          type: boolean
+          description: >-
+            The automatic form of the slow rule, since v0.79: a probe counts as
+            slow when it took much longer than the usual response time of its
+            own region over the last 24 hours, more than
+            `max(4 x usual, usual + 1000 ms)`. No threshold to choose.
+            `true` resets `slowThresholdMs` to 0, and together with a
+            `slowThresholdMs` above 0 is rejected with `VALIDATION_ERROR`. Omit
+            to leave unchanged.
         degradedEnabled:
           type: boolean
           description: >-
@@ -19215,6 +19565,16 @@ components:
             degraded detection is not evaluated for this check. New checks are
             on; every check that predates the feature is off. Turning it off
             resolves the check's open degraded incident, if any. Omit to leave unchanged.
+        quietIncidents:
+          type: boolean
+          description: >-
+            The check alerts without a listed incident: a failure and a recovery
+            still notify its channels, but its incidents are quiet. They are left
+            out of the default incident list and the insights, never escalate,
+            never send a reminder and are never published on a status page.
+            Availability still counts them. The dashboard shows the opposite,
+            "Create incidents automatically". Applies from the next incident,
+            an open one keeps its kind. Omit to leave unchanged.
         inverted:
           type: boolean
           description: >-
@@ -19251,6 +19611,18 @@ components:
             Sent explicitly by import/apply: `null` moves a check back to the
             organization default; omit to leave unchanged.
           example: 3600
+        quietIncidents:
+          type: boolean
+          default: false
+          description: >-
+            The check alerts without a listed incident: a failure and a recovery
+            still notify its channels, but its incidents are quiet. They are left
+            out of the default incident list and the insights, never escalate,
+            never send a reminder and are never published on a status page.
+            Availability still counts them. The dashboard shows the opposite,
+            "Create incidents automatically". Applies from the next incident,
+            an open one keeps its kind. Defaults to false on create; omit to leave
+            unchanged.
         inverted:
           type: boolean
           default: false
@@ -19270,6 +19642,13 @@ components:
             a check back off an explicit override rather than leaving it.
         failQuorum:
           $ref: "#/components/schemas/FailQuorum"
+        agentUid:
+          type: string
+          nullable: true
+          description: >-
+            The one agent of the private location the check runs on. It must be an
+            active agent of that location, and the check must have exactly one region.
+            `null` puts the check back to any agent, absent leaves it unchanged.
         name:
           type: string
           description: Check name (auto-generated from URL if not provided)
@@ -19280,7 +19659,7 @@ components:
           type: string
           # Every registered check type (checkerdef.ListCheckTypes), pinned by
           # TestCheckTypeEnumsMatchTheRegistry.
-          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl]
+          enum: [http, tcp, icmp, dns, heartbeat, email, domain, ssl, smtp, udp, ssh, pop3, imap, websocket, postgresql, ftp, sftp, js, mysql, redis, mongodb, mssql, oracle, clickhouse, grpc, kafka, mqtt, mqtt-listen, a2s, minecraft, rabbitmq, snmp, docker, systemd, host, browser, freebox_line, dnsbl, sip, kubernetes, ntp, rdp, vnc, socks5, prometheus, private-location, crawl, health, vendor-status, sleep, lan-scan, pterodactyl, reputation]
           description: >-
             Check type (auto-inferred from URL if not provided). Built-in check types are enumerated. A deployment may also accept and return plugin check types, always `x-` prefixed (e.g. `x-gopher`, spec 2026-10-17-05): they are not listed because they depend on the server's plugin directory and on the organization's agents, so a client must accept an unlisted `x-` value.
         config:
@@ -19497,6 +19876,8 @@ components:
             type: string
         failQuorum:
           type: string
+        agentUid:
+          type: string
         enabled:
           type: boolean
         period:
@@ -19628,6 +20009,15 @@ components:
             type: string
         failQuorum:
           $ref: "#/components/schemas/FailQuorum"
+        agentUid:
+          type: string
+          nullable: true
+          description: >-
+            The one agent of the private location the check runs on. It must be an
+            active agent of that location, and the check must have exactly one region.
+            `null` or absent is any agent of the location. Warnings on it carry a
+            `code`: `AGENT_CHOICE_SUGGESTED`, `AGENT_CANNOT_RUN_TYPE`,
+            `AGENT_NO_ICMP`, `AGENT_CANNOT_READ_SECRETS`, `AGENT_NOT_MONITORED`.
         period:
           type: string
           description: >
@@ -20694,6 +21084,12 @@ components:
             reopened — a snapshot, not a live value. 0 (omitted) means it
             opened at the base level, not escalated by the adaptive-recovery
             flapping layer.
+        quiet:
+          type: boolean
+          description: >-
+            True for an incident of a check with `quietIncidents` when it
+            opened: it alerted, but it is not listed by default, not escalated
+            and not published. Omitted when false.
         title:
           type: string
         titleI18n:
@@ -22977,6 +23373,7 @@ components:
       properties:
         name:
           type: string
+          description: Must contain at least one character that is not a space.
         slug:
           type: string
           pattern: "^[a-z][a-z0-9-]{2,99}$"
@@ -23117,6 +23514,7 @@ components:
       properties:
         name:
           type: string
+          description: Must contain at least one character that is not a space.
         slug:
           type: string
         description:
@@ -24742,6 +25140,8 @@ components:
         endAt:
           type: string
           format: date-time
+          nullable: true
+          description: null for an open-ended occurrence.
 
     ApplyPlanEntry:
       type: object
@@ -24835,6 +25235,10 @@ components:
         endAt:
           type: string
           format: date-time
+          nullable: true
+          description: >-
+            When the window ends. null means open-ended (runs until ended
+            manually; one-time windows only, via the end endpoint).
         recurrence:
           type: string
           description: "One of: none, daily, weekly, monthly"
@@ -25325,7 +25729,7 @@ components:
 
     CreateMaintenanceWindowRequest:
       type: object
-      required: [title, startAt, endAt]
+      required: [title, startAt]
       properties:
         slug:
           type: string
@@ -25340,6 +25744,11 @@ components:
         endAt:
           type: string
           format: date-time
+          nullable: true
+          description: >-
+            When the window ends. Required for recurring windows
+            (daily/weekly/monthly) and must be after startAt; omit for a
+            one-time window to make it open-ended (null endAt).
         recurrence:
           type: string
           description: "One of: none, daily, weekly, monthly"
@@ -25375,6 +25784,12 @@ components:
         endAt:
           type: string
           format: date-time
+          nullable: true
+          # Without it the Go client sends "endAt": null for an unset field.
+          x-omitempty: true
+          description: >-
+            New end. Omit to keep the current one; null clears it (open-ended,
+            one-time windows only); a value must be after startAt.
         recurrence:
           type: string
         recurrenceEnd:
@@ -25756,6 +26171,14 @@ components:
           type: string
           enum: [online, degraded, offline, empty]
           description: online (every active agent online), degraded (some), offline (none) or empty (no active agent).
+        localChecks:
+          type: array
+          description: >-
+            The checks of this region that look at the agent's own machine (a
+            local Docker socket, `localhost`, a `host` or `systemd` check) while
+            any agent may run them.
+          items:
+            $ref: "#/components/schemas/AgentCheckRef"
         livenessMonitor:
           type: object
           description: The check watching this region, when it has one.
@@ -25952,6 +26375,21 @@ components:
           description: >
             Present when `status` is `offline`: the last time a worker of the
             region was seen, which is when it actually stopped.
+        agents:
+          type: array
+          description: >
+            Private locations on `GET /api/v1/orgs/{org}/regions` only: the
+            active agents a check can run on (`agentUid`).
+          items:
+            type: object
+            required: [uid, name, online]
+            properties:
+              uid:
+                type: string
+              name:
+                type: string
+              online:
+                type: boolean
 
     OrgDefaultRegions:
       type: object
@@ -26004,6 +26442,16 @@ components:
           format: date-time
         online:
           type: boolean
+        startedAt:
+          type: string
+          format: date-time
+          description: When the agent started. Absent when it did not report it
+        startReason:
+          type: string
+          enum: [power-on, restart, update, crash, watchdog, brownout, unknown]
+          description: Why the agent started, as it reported it. Absent when it did not
+        description:
+          $ref: "#/components/schemas/AgentDescription"
         agentUid:
           type: string
           description: The agent behind the row, agent kinds only
@@ -26035,9 +26483,47 @@ components:
           type: string
         status:
           type: string
+          description: >-
+            `active`, `revoked`, or `deleted` for a deleted agent that checks
+            still only run on.
+        dedicatedChecks:
+          type: integer
+          description: How many checks only run on this agent.
         version:
           type: string
           nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          description: When the agent started. Absent when it did not report it
+        startReason:
+          type: string
+          enum: [power-on, restart, update, crash, watchdog, brownout, unknown]
+          description: Why the agent started, as it reported it. Absent when it did not
+        lanAccess:
+          type: object
+          nullable: true
+          readOnly: true
+          description: >-
+            What the checks of this agent may reach. It is set on the agent
+            (`SP_AGENT_ALLOWED_NETWORKS`) and only reported here. Null when the agent did not
+            report it (an older agent).
+          required: [mode, networks]
+          properties:
+            mode:
+              type: string
+              enum: [all, list, default-all]
+              description: >-
+                `list` reaches what `networks` lists and nothing else. `default-all` reaches
+                every network without the operator having chosen it: an agent
+                enrolled before the setting existed.
+            networks:
+              type: array
+              description: >-
+                For the `list` mode: networks in CIDR notation, `public` (the internet) and
+                `private` (every private network)
+              items:
+                type: string
         versionPinned:
           type: boolean
         versionSupported:
@@ -26057,6 +26543,45 @@ components:
         revokedAt:
           type: string
           format: date-time
+
+    AgentDescription:
+      type: object
+      nullable: true
+      description: What the agent says it is. Null for an agent that predates it.
+      additionalProperties: true
+      properties:
+        device:
+          type: string
+          description: The device it runs on, for an agent that is one
+        software:
+          type: string
+        checkTypes:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: The check types it runs itself. Null means all of them
+        capabilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: "`relay` when the checks of a server can go through it"
+        relay:
+          type: object
+          description: >
+            What it connects to for the checks of a server. The list is edited
+            on the agent itself, never through this API.
+          required: [allow]
+          properties:
+            allow:
+              type: array
+              items:
+                type: string
+              description: "Addresses, names or CIDR ranges, with an optional port: `192.168.1.0/24:5432`"
+            maxStreams:
+              type: integer
+              description: How many connections it holds at once
 
     SystemRegionConfig:
       type: object
@@ -26125,9 +26650,14 @@ components:
           type: integer
         defaultPeriodSeconds:
           type: integer
+        defaultConfirmationPeriodSeconds:
+          type: integer
+          description: >-
+            Confirmation period a check of this type is created with when the
+            request omits it. Absent: the usual default (120).
         supportsTunnel:
           type: boolean
-          description: The type can run through a tunnel — an ssh or socks5 check, possibly chained (`tunnelCheckUid`).
+          description: The type can run through a tunnel — an ssh check, a socks5 check or the monitor of a private location whose agent relays connections, possibly chained (`tunnelCheckUid`).
         supportsDiscovery:
           type: boolean
           description: The type lists what its target holds (a docker check lists its containers) and accepts the `discovery` config key.
@@ -26136,7 +26666,12 @@ components:
           description: Default of `discovery.goneAfter` for the type. Absent on a type without discovery.
         supportsAutoCreate:
           type: boolean
-          description: The listings of the type can create checks (`discovery.autoCreate` and `discovery.address`).
+          description: The listings of the type can create checks (`discovery.autoCreate`).
+        autoCreateFromLabels:
+          type: boolean
+          description: >-
+            `discovery.autoCreate` also accepts `labeled`, and `discovery.address` is available: what the type lists
+            carries `solidping.*` labels. Otherwise only `off` and `all` are accepted.
         supportsIpVersion:
           type: boolean
           description: The type honours the shared `ipVersion` key (auto/ipv4/ipv6).
