@@ -66,7 +66,16 @@ covered:
   team_info: [getTeam]
   integration_identity: [setIntegrationIdentity, deleteIntegrationIdentity]
   integration_identity_info: [listIntegrationIdentities]
-gaps: []
+gaps:
+- note: Identity provider of an organization (OpenID Connect). Going live needs a test sign-in by a person.
+  operations: [createIdentityProvider, getIdentityProvider, updateIdentityProvider, deleteIdentityProvider,
+    saveIdentityProviderDraft, dropIdentityProviderDraft, activateIdentityProvider]
+- note: Identity provider of the whole server (super admin). Going live needs a test sign-in by a person.
+  operations: [createIdentityProviderOfServer, getIdentityProviderOfServer, updateIdentityProviderOfServer,
+    deleteIdentityProviderOfServer, saveIdentityProviderDraftOfServer, dropIdentityProviderDraftOfServer,
+    activateIdentityProviderOfServer]
+- note: Mail domains of an organization, proven by a DNS record.
+  operations: [listOrgDomains, addOrgDomain, getOrgDomain, updateOrgDomain, removeOrgDomain]
 skipped:
 - reason: Same endpoints as the canonical /integrations path; /channels is a one-cycle alias kept for
     integration clients (the module uses it for now; migrate to /integrations before it is dropped).
@@ -120,16 +129,25 @@ skipped:
     getSystemJobChain, getSystemJobStats, getUsage, impersonateUser, listAdminUsers, listSigningKeys,
     listSystemAuditStreams, listSystemCheckJobs, listSystemJobs, listSystemWorkers, migrateRegion, retrySystemAuditStream,
     revokeSigningKey, rotateSigningKey, sendTestEmail, syncEmailInbox, testEmailInbox, updateAdminUser]
+- reason: Test sign-ins and refused sign-ins of an identity provider, one-off actions and runtime views.
+  operations: [startIdentityProviderTest, getIdentityProviderTest, startIdentityProviderTestOfServer,
+    getIdentityProviderTestOfServer, listIdentityProviderRefusals, listIdentityProviderRefusalsOfServer,
+    resolveIdentityProviderRefusal]
+- reason: One-off DNS check and runtime view of the accounts of a mail domain.
+  operations: [checkOrgDomain, listOrgDomainAccounts]
+- reason: 'SCIM connection: its tokens need the session of an owner, the server refuses an API token.'
+  operations: [getScimConnection, createScimToken, revokeScimToken, deleteScimConnection]
 - reason: Agent binaries, downloaded by the agent itself.
   operations: [downloadAgentRelease]
 - reason: Internal WebSocket between the check workers and the server that holds an agent's connection.
   operations: [relayThroughAgent]
 - reason: 'Sign-in, sessions and the account of a person: not configuration.'
-  operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword, confirm2FA,
-    confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn, getCurrentUser,
-    getDeviceConsent, getInvite, listAllTokens, listAuthProviders, login, logout, pollDeviceToken, refreshToken,
-    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
-    switchOrg, telegramCallback, telegramLogin, updateMe]
+  operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword,
+    confirm2FA, confirmAppSignIn, confirmRegistration, confirmSsoLink, deleteMe, exchangeHandoffCode, exportMe,
+    finishPasskeyRegistration, finishPasskeyStepUp, getAppSignIn, getCurrentUser, getDeviceConsent, getInvite,
+    getSsoLink, listAllTokens, listAuthProviders, login, logout, lookupSsoProvider, pollDeviceToken, refreshToken,
+    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, ssoCallback,
+    ssoLogin, startDeviceAuthorization, stepUp2FA, switchOrg, telegramCallback, telegramLogin, updateMe]
 - reason: Public read-only views and runtime data, not configuration.
   operations: [getBadge]
 - reason: Read-only catalog of check types and their config schemas.
@@ -256,6 +274,12 @@ fields:
   notification_channel:
     rename:
       auditStream: audit_stream
+  org_settings:
+    gaps:
+      requiredSsoProviders: Identity providers the members must sign in with (`required_sso_providers`).
+  team:
+    gaps:
+      role: Organization role the members of a team managed over SCIM get (`role`).
   org_profile:
     skip:
       slug: Renaming the slug moves every URL of the organization and a PAT cannot carry it out on 0.73; rename it from the dashboard.
