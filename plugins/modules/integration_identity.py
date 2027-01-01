@@ -15,9 +15,9 @@ description:
   - Map an organization member to their identity on an integration — their Slack user id on the
     connected workspace, for instance — so channel alerts can mention them (C(<@id>)) instead of
     paging. The mapping is written by an administrator; a re-run of the auto-match never overwrites it.
-  - Identities are only available on Slack integrations (created by installing the SolidPing Slack
-    app, never by the API) and on Discord integrations in bot mode (settings carrying both
-    C(guild_id) and C(channel_id)); the server refuses the other integration types.
+  - Identities are only available on Slack integrations and on Discord integrations in bot mode
+    (settings carrying both C(guild_id) and C(channel_id)); the server refuses the other ones. Both
+    are created by installing the SolidPing app or bot from the dashboard, never by the API.
   - The external id may be claimed by at most one member per integration, so mapping a workspace
     user another member already owns fails with 409.
   - The member must already exist; this module does not manage members. Removing the mapping never
@@ -216,7 +216,7 @@ def main():
                               desired_body(params, current))
         except SolidPingError as e:
             if e.status == 409:
-                e = SolidPingError(
+                raise SolidPingError(
                     '{0}: that workspace user id is already mapped to another member of this '
                     'integration'.format(e), status=e.status, code=e.code, body=e.body)
             raise
